@@ -31,6 +31,8 @@ from app.core.db import (
     PhoneLine,
     SyncJob,
     WebhookDelivery,
+    WhatsAppAccount,
+    WhatsAppMessage,
     get_session,
     set_setting,
 )
@@ -153,6 +155,8 @@ async def delete_client(client_id: str, who: Principal = Depends(require_admin),
     db.exec(delete(WebhookDelivery).where(WebhookDelivery.client_id == client_id))
     db.exec(delete(IncomingWebhook).where(IncomingWebhook.client_id == client_id))
     db.exec(delete(OutgoingWebhook).where(OutgoingWebhook.client_id == client_id))
+    db.exec(delete(WhatsAppMessage).where(WhatsAppMessage.client_id == client_id))
+    db.exec(delete(WhatsAppAccount).where(WhatsAppAccount.client_id == client_id))
     db.delete(client)
     db.commit()
 

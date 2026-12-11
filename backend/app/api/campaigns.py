@@ -8,8 +8,9 @@ from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session, select
 
 from app.api.deps import agent_or_404, client_or_404, line_or_404
-from app.core.db import Agent, CallSession, Campaign, CampaignEntry, Lead, PhoneLine, get_session
+from app.core.db import Agent, CallSession, Campaign, CampaignEntry, Lead, PhoneLine, WhatsAppMessage, get_session
 from app.core.security import Principal, principal
+from app.integrations import whatsapp
 from app.outreach import campaigns
 from app.outreach.leads import SOURCES, aware, now
 
@@ -30,6 +31,21 @@ class LeadFilterIn(BaseModel):
         return v
 
 
+class WhatsAppChoice(BaseModel):
+    """The template a lead gets on WhatsApp when its call ends a certain way (app.integrations.whatsapp)."""
+
+    name: str = ""  # "" = no message
+    language: str = ""
+    when: str = "final"  # not_answered only: final (every try used) | first (the first missed call)
+
+
+def _whatsapp_choices(db: Session, client_id: str, choices: dict[str, WhatsAppChoice]) -> dict:
+    try:
+        return whatsapp.clean_choices(db, client_id, {k: v.model_dump() for k, v in choices.items()})
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
 class CampaignIn(LeadFilterIn):
     name: str = Field(min_length=1, max_length=120)
     agent_id: str
@@ -42,6 +58,7 @@ class CampaignIn(LeadFilterIn):
     max_concurrent: int = Field(default=2, ge=1, le=5)
     max_attempts: int = Field(default=3, ge=1, le=5)
     retry_gap_minutes: int = Field(default=120, ge=15, le=1440)
+    whatsapp: dict[str, WhatsAppChoice] = Field(default_factory=dict)  # trigger -> template
 
     @field_validator("window_start", "window_end")
     @classmethod
@@ -81,6 +98,7 @@ def campaign_out(db: Session, campaign: Campaign) -> dict:
         "agent_name": agent.name if agent else "Deleted agent",
         "line_number": line.number if line else "Deleted number",
         "stats": campaigns.stats(db, campaign.id),
+        "whatsapp_stats": whatsapp.counts(db, campaign_id=campaign.id),
         # Running but outside its calling hours: when calls start again.
         "next_window_at": campaigns.next_window_start(campaign, stamp) if waiting else None,
     }
@@ -122,6 +140,7 @@ def create_campaign(client_id: str, body: CampaignIn, who: Principal = Depends(p
         max_attempts=body.max_attempts,
         retry_gap_minutes=body.retry_gap_minutes,
         always_on=body.always_on,
+        whatsapp=_whatsapp_choices(db, client_id, body.whatsapp),
     )
     campaign = campaigns.create(db, campaign, body.sources, body.created_after)
     return campaign_out(db, campaign)
@@ -134,16 +153,22 @@ def get_campaign(campaign_id: str, who: Principal = Depends(principal), db: Sess
     leads = {x.id: x for x in db.exec(select(Lead).where(Lead.id.in_([e.lead_id for e in entries]))).all()} if entries else {}
     call_ids = [e.last_call_id for e in entries if e.last_call_id]
     calls = {c.id: c for c in db.exec(select(CallSession).where(CallSession.id.in_(call_ids))).all()} if call_ids else {}
+    # Each lead's latest WhatsApp message from this campaign.
+    sent: dict[str, WhatsAppMessage] = {}
+    for m in db.exec(select(WhatsAppMessage).where(WhatsAppMessage.campaign_id == campaign.id).order_by(WhatsAppMessage.created_at)).all():
+        sent[m.lead_id] = m
     rows = []
     for e in entries:
         lead = leads.get(e.lead_id)
         call = calls.get(e.last_call_id)
+        message = sent.get(e.lead_id)
         rows.append(
             {
                 **e.model_dump(),
                 "next_attempt_at": aware(e.next_attempt_at),
                 "last_call_status": call.status if call else "",
                 "last_call_error": call.error if call else "",
+                "whatsapp": {"status": message.status, "trigger": message.trigger, "template": message.template, "error": message.error} if message else None,
                 "lead": {
                     "id": e.lead_id,
                     "name": " ".join(p for p in (lead.first_name, lead.last_name) if p) if lead else "Deleted lead",
@@ -160,4 +185,19 @@ def campaign_action(campaign_id: str, action: str, who: Principal = Depends(prin
     if action not in ("pause", "resume", "cancel"):
         raise HTTPException(404, "Unknown action")
     campaign = campaigns.set_status(db, _campaign_or_404(db, campaign_id, who), action)
+    return campaign_out(db, campaign)
+
+
+class CampaignWhatsAppIn(BaseModel):
+    whatsapp: dict[str, WhatsAppChoice] = Field(default_factory=dict)
+
+
+@router.put("/api/campaigns/{campaign_id}/whatsapp")
+def update_campaign_whatsapp(campaign_id: str, body: CampaignWhatsAppIn, who: Principal = Depends(principal), db: Session = Depends(get_session)):
+    """Change which WhatsApp template goes out for which call outcome. Applies to calls that end from now on."""
+    campaign = _campaign_or_404(db, campaign_id, who)
+    campaign.whatsapp = _whatsapp_choices(db, campaign.client_id, body.whatsapp)
+    db.add(campaign)
+    db.commit()
+    db.refresh(campaign)
     return campaign_out(db, campaign)

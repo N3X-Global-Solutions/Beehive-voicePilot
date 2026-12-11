@@ -87,6 +87,9 @@ SALESFORCE_API_VERSION = os.getenv("SALESFORCE_API_VERSION", "v64.0").strip()
 SLACK_CLIENT_ID = os.getenv("SLACK_CLIENT_ID", "").strip()
 SLACK_CLIENT_SECRET = os.getenv("SLACK_CLIENT_SECRET", "").strip()
 SLACK_SIGNING_SECRET = os.getenv("SLACK_SIGNING_SECRET", "").strip()
+# WhatsApp follow-ups (app.integrations.whatsapp): each client enters its own WhatsApp Business
+# account, number id and token on the WhatsApp page; only Meta's Graph API version is set here.
+WHATSAPP_GRAPH_VERSION = os.getenv("WHATSAPP_GRAPH_VERSION", "v24.0").strip()
 # The address people open the app on (the sign-in comes back here). Defaults to PUBLIC_BASE_URL;
 # locally set it to http://localhost:5173 (dev UI) or http://localhost:7860.
 OAUTH_REDIRECT_BASE = (os.getenv("OAUTH_REDIRECT_BASE", "") or PUBLIC_BASE_URL).rstrip("/")

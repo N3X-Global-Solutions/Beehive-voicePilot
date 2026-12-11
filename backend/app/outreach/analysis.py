@@ -71,10 +71,12 @@ async def analyze_call(call_id: str) -> None:
         transcript = _transcript_text(call)
         if "Caller:" not in transcript:
             if call.status == "completed":  # picked up, but nobody spoke
-                from app.integrations import slack, webhooks
+                from app.integrations import slack, webhooks, whatsapp
 
                 slack.notify_missed(db, call, final=not call.campaign_id)
                 webhooks.notify_missed(db, call, final=not call.campaign_id)
+                # The campaign counts it as answered and won't call again: final for WhatsApp.
+                whatsapp.queue_for_call(db, call, "not_answered", final=True)
                 db.commit()
             return  # nothing to analyse
         cfg = AgentConfig.model_validate(agent.config)
@@ -131,9 +133,10 @@ async def analyze_call(call_id: str) -> None:
             from app.integrations.sync import enqueue_write_back  # avoids an import cycle at load
 
             enqueue_write_back(db, lead, call.id, "call_result")
-        from app.integrations import slack, webhooks  # avoids an import cycle at load
+        from app.integrations import slack, webhooks, whatsapp  # avoids an import cycle at load
 
         slack.notify_call(db, call)
         webhooks.notify_call(db, call)
+        whatsapp.queue_for_call(db, call, analysis["outcome"])
         db.commit()
         logger.info(f"[{call_id}] analysed: {analysis['outcome']}")

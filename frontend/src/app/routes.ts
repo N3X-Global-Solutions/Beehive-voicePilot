@@ -14,6 +14,7 @@ export type View =
   | { page: 'leads' }
   | { page: 'campaigns'; campaignId?: string }
   | { page: 'knowledge' }
+  | { page: 'whatsapp' }
   | { page: 'integrations'; notice?: { ok: boolean; text: string } }
   | { page: 'calls'; callId?: string }
   | { page: 'usage' }
@@ -27,7 +28,7 @@ const AGENT_TABS: AgentTab[] = ['prompt', 'providers', 'voice', 'speech', 'call'
 // Pages only one kind of account has. The server enforces the same split on every request.
 const ADMIN_ONLY: View['page'][] = ['clients', 'onboard', 'usage']
 // Leads, campaigns and the knowledge base are the client's own to run; the admin doesn't manage them.
-const CLIENT_ONLY: View['page'][] = ['numbers', 'leads', 'campaigns', 'knowledge', 'integrations']
+const CLIENT_ONLY: View['page'][] = ['numbers', 'leads', 'campaigns', 'whatsapp', 'knowledge', 'integrations']
 
 /** The view, or the overview when this account can't open it (e.g. a client following an admin link). */
 export function allowedView(view: View, role: Role): View {
@@ -58,6 +59,8 @@ export function viewFromHash(hash = window.location.hash): View {
       return a ? { page: 'campaigns', campaignId: a } : { page: 'campaigns' }
     case 'knowledge':
       return { page: 'knowledge' }
+    case 'whatsapp':
+      return { page: 'whatsapp' }
     case 'integrations':
       // Back from a sign-in: #/integrations/connected/<provider> or #/integrations/failed/<message>
       return a === 'connected' || a === 'failed' ? { page: 'integrations', notice: { ok: a === 'connected', text: decodeURIComponent(b ?? '') } } : { page: 'integrations' }

@@ -1,0 +1,402 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { Navigate } from '@/app/routes'
+import { Icon } from '@/components/Icon'
+import { Badge, EmptyState, PageHead, Spinner } from '@/components/ui'
+import { api, type Client, type WhatsAppMessage, type WhatsAppMessageStatus, type WhatsAppOverview, type WhatsAppTemplate } from '@/lib/api'
+import { formatDate, timeAgo } from '@/lib/format'
+import { MESSAGE_STATUS, TEMPLATE_STATUS_TONE, TRIGGER_LABEL } from '@/lib/whatsapp'
+import { ConnectModal } from './ConnectModal'
+import { TemplateModal } from './TemplateModal'
+
+const FILTERS: { id: WhatsAppMessageStatus | ''; label: string }[] = [
+  { id: '', label: 'All' },
+  { id: 'sent', label: 'Sent' },
+  { id: 'failed', label: 'Failed' },
+  { id: 'pending', label: 'Queued' },
+]
+
+/** WhatsApp: the client's own WhatsApp Business number, its templates, and the messages sent after campaign calls. */
+export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigate: Navigate }) {
+  const client = clients[0] // client logins only: their own client
+  const clientId = client?.id
+  const [data, setData] = useState<WhatsAppOverview | null>(null)
+  const [messages, setMessages] = useState<WhatsAppMessage[] | null>(null)
+  const [filter, setFilter] = useState<WhatsAppMessageStatus | ''>('')
+  const [error, setError] = useState('')
+  const [connecting, setConnecting] = useState(false)
+  const [openTemplate, setOpenTemplate] = useState<string | null>(null)
+  const [syncing, setSyncing] = useState(false)
+  const [busyId, setBusyId] = useState('')
+
+  useEffect(() => {
+    if (!clientId) return
+    let cancelled = false
+    api
+      .whatsapp(clientId)
+      .then((d) => !cancelled && setData(d))
+      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : String(e)))
+    return () => {
+      cancelled = true
+    }
+  }, [clientId])
+
+  const loadMessages = useCallback(async () => {
+    if (!clientId) return
+    try {
+      const r = await api.whatsappMessages(clientId, filter)
+      setMessages(r.items)
+      setData((d) => (d ? { ...d, counts: r.counts } : d))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }, [clientId, filter])
+
+  useEffect(() => {
+    void loadMessages()
+    const t = setInterval(() => void loadMessages(), 10000) // queued messages go out within seconds
+    return () => clearInterval(t)
+  }, [loadMessages])
+
+  if (!client) {
+    return (
+      <div className="card">
+        <EmptyState icon="users" title="No clients yet">
+          Your workspace isn't set up yet. Contact your administrator.
+        </EmptyState>
+      </div>
+    )
+  }
+
+  const account = data?.account ?? null
+
+  const sync = async () => {
+    setSyncing(true)
+    setError('')
+    try {
+      setData(await api.syncWhatsAppTemplates(client.id))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSyncing(false)
+    }
+  }
+
+  const disconnect = async () => {
+    if (!confirm('Disconnect WhatsApp? Campaigns stop sending WhatsApp messages and the saved token is deleted. The message log stays.')) return
+    try {
+      await api.disconnectWhatsApp(client.id)
+      setData(await api.whatsapp(client.id))
+      await loadMessages()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const resend = async (m: WhatsAppMessage) => {
+    setBusyId(m.id)
+    try {
+      await api.resendWhatsApp(m.id)
+      await loadMessages()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  const templates = data?.templates ?? []
+  const ready = templates.filter((t) => t.ready).length
+  const current = templates.find((t) => t.key === openTemplate) ?? null
+
+  return (
+    <>
+      <PageHead
+        eyebrow="Outreach"
+        title="WhatsApp"
+        description="Send an approved WhatsApp template from your own business number after campaign calls: when a lead doesn't pick up, or depending on how the call went. Each campaign chooses which template goes out for which outcome."
+        actions={
+          account && (
+            <>
+              <button className="btn btn-secondary" onClick={() => void sync()} disabled={syncing}>
+                {syncing ? <Spinner /> : <Icon name="refresh" size={15} />} Refresh templates
+              </button>
+              <button className="btn btn-secondary" onClick={() => setConnecting(true)}>
+                <Icon name="settings" size={15} /> Connection
+              </button>
+            </>
+          )
+        }
+      />
+      {error && (
+        <div className="banner tone-red">
+          <Icon name="alert" /> <span className="grow">{error}</span>
+          <button className="btn btn-ghost btn-sm" onClick={() => setError('')}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {!data ? (
+        <div className="splash" style={{ minHeight: 240 }}>
+          <Spinner />
+        </div>
+      ) : !account ? (
+        <div className="card">
+          <EmptyState
+            icon="chat"
+            title="Connect your WhatsApp Business number"
+            action={
+              <button className="btn btn-primary" onClick={() => setConnecting(true)}>
+                <Icon name="link" size={15} /> Connect WhatsApp
+              </button>
+            }
+          >
+            Use your own number on Meta's WhatsApp Cloud API. You'll need its WhatsApp Business Account id, phone number id and an access token. Then pick, per campaign, which approved template goes to
+            leads who don't answer, who are interested, who ask for a call back…
+          </EmptyState>
+        </div>
+      ) : (
+        <>
+          {account.status === 'error' && (
+            <div className="banner tone-red">
+              <Icon name="alert" /> <span className="grow">{account.status_detail || 'Meta refused the connection.'}</span>
+              <button className="btn btn-secondary btn-sm" onClick={() => setConnecting(true)}>
+                Update token
+              </button>
+            </div>
+          )}
+          {!account.enabled && (
+            <div className="banner tone-amber">
+              <Icon name="pause" /> <span className="grow">WhatsApp messages are turned off: campaigns don't send any until you turn them back on.</span>
+              <button className="btn btn-secondary btn-sm" onClick={() => setConnecting(true)}>
+                Turn on
+              </button>
+            </div>
+          )}
+
+          <div className="row-2-1 kb-layout">
+            <div className="card">
+              <div className="card-head">
+                <div className="grow">
+                  <h3>Message templates</h3>
+                  <p>
+                    {ready} of {templates.length} ready to send
+                    {account.templates_synced_at ? ` · refreshed ${timeAgo(account.templates_synced_at)}` : ''}
+                  </p>
+                </div>
+              </div>
+              {templates.length === 0 ? (
+                <EmptyState icon="fileText" tone="gray" title="No templates yet">
+                  Create a template in WhatsApp Manager and wait for Meta to approve it (usually minutes), then click Refresh templates.
+                </EmptyState>
+              ) : (
+                <ul className="doc-list">
+                  {templates.map((t) => (
+                    <li key={t.key}>
+                      <button className="doc-item" onClick={() => setOpenTemplate(t.key)}>
+                        <span className="doc-icon">
+                          <Icon name="chat" size={17} />
+                        </span>
+                        <span className="grow" style={{ minWidth: 0 }}>
+                          <span className="cell-title truncate" style={{ display: 'block' }}>
+                            {t.name}
+                          </span>
+                          <span className="cell-sub truncate" style={{ display: 'block' }}>
+                            {t.body.replace(/\s+/g, ' ').slice(0, 160) || '(no text)'}
+                          </span>
+                          <span className="doc-meta">
+                            <TemplateBadge t={t} />
+                            <Badge tone="gray">{t.language}</Badge>
+                            <span>{t.category.toLowerCase()}</span>
+                            {t.slots.length > 0 && <span>· {t.slots.length === 1 ? '1 variable' : `${t.slots.length} variables`}</span>}
+                          </span>
+                        </span>
+                        <Icon name="chevronRight" size={16} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="card">
+              <div className="card-head">
+                <div className="grow">
+                  <h3>Your number</h3>
+                  <p>Messages go out from it</p>
+                </div>
+                <Badge tone={account.status === 'ok' ? (account.enabled ? 'green' : 'amber') : 'red'} dot>
+                  {account.status !== 'ok' ? 'Needs attention' : account.enabled ? 'On' : 'Off'}
+                </Badge>
+              </div>
+              <div className="card-body">
+                <div className="kv-rows wa-facts">
+                  <Fact label="Name" value={account.verified_name || '–'} />
+                  <Fact label="Number" value={account.display_phone || '–'} mono />
+                  <Fact label="Quality" value={account.quality_rating ? account.quality_rating.toLowerCase() : '–'} />
+                  <Fact label="Business Account id" value={account.business_account_id} mono />
+                  <Fact label="Phone number id" value={account.phone_number_id} mono />
+                  <Fact label="Access token" value={account.token_set ? `Saved ${account.token_hint}` : 'Missing'} mono />
+                </div>
+                <div className="campaign-tiles wa-counts">
+                  {(['sent', 'failed', 'pending'] as const).map((k) => (
+                    <div key={k} className="campaign-tile">
+                      <span className="label">
+                        <span className={`dot tone-${MESSAGE_STATUS[k].tone}`} aria-hidden="true" />
+                        {MESSAGE_STATUS[k].label}
+                      </span>
+                      <span className="value">{(data.counts[k] ?? 0).toLocaleString()}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="muted small" style={{ margin: '14px 0 0' }}>
+                  Choose templates per campaign: Campaigns → a campaign → WhatsApp follow-ups, or when you create one.
+                </p>
+                <div className="row" style={{ gap: 8, marginTop: 14 }}>
+                  <button className="btn btn-secondary btn-sm" onClick={() => navigate({ page: 'campaigns' })}>
+                    <Icon name="megaphone" size={14} /> Campaigns
+                  </button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => void disconnect()}>
+                    Disconnect
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="card" style={{ marginTop: 'var(--gap)' }}>
+            <div className="card-head">
+              <div className="grow">
+                <h3>Messages</h3>
+                <p>Sent after campaign calls, newest first. “Sent” means Meta accepted it.</p>
+              </div>
+            </div>
+            <div className="table-toolbar">
+              <div className="segmented">
+                {FILTERS.map((f) => (
+                  <button key={f.id || 'all'} className={filter === f.id ? 'active' : ''} onClick={() => setFilter(f.id)}>
+                    {f.label}
+                    {f.id && data.counts[f.id] ? <span className="seg-count">{data.counts[f.id]}</span> : null}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {!messages ? (
+              <div className="splash" style={{ minHeight: 160 }}>
+                <Spinner />
+              </div>
+            ) : messages.length === 0 ? (
+              <EmptyState icon="chat" tone="gray" title={filter ? 'No messages here' : 'No messages yet'}>
+                {filter ? 'Try another filter.' : 'Messages appear here once a campaign with WhatsApp follow-ups finishes calls.'}
+              </EmptyState>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>To</th>
+                      <th>After</th>
+                      <th>Template</th>
+                      <th>Status</th>
+                      <th>When</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {messages.map((m) => {
+                      const st = MESSAGE_STATUS[m.status]
+                      return (
+                        <tr key={m.id}>
+                          <td>
+                            <span className="cell-title" style={{ display: 'block' }}>
+                              {m.lead_name || m.to_phone}
+                            </span>
+                            {m.lead_name && <span className="cell-sub mono">{m.to_phone}</span>}
+                          </td>
+                          <td>
+                            <span style={{ display: 'block' }}>{TRIGGER_LABEL[m.trigger] ?? m.trigger}</span>
+                            {m.campaign_name && <span className="cell-sub truncate">{m.campaign_name}</span>}
+                          </td>
+                          <td className="wa-msg-cell">
+                            <span className="mono small" style={{ display: 'block' }}>
+                              {m.template}
+                            </span>
+                            {m.preview && (
+                              <span className="cell-sub wa-preview" title={m.preview}>
+                                {m.preview}
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <Badge tone={st.tone} dot title={m.error || undefined}>
+                              {st.label}
+                            </Badge>
+                            {m.error && <span className="cell-sub wa-error">{m.status === 'pending' ? `Retrying: ${m.error}` : m.error}</span>}
+                          </td>
+                          <td className="muted small nowrap" title={formatDate(m.created_at, true)}>
+                            {timeAgo(m.sent_at ?? m.created_at)}
+                          </td>
+                          <td className="num">
+                            {m.status === 'failed' && (
+                              <button className="btn btn-ghost btn-sm" onClick={() => void resend(m)} disabled={busyId === m.id}>
+                                {busyId === m.id ? <Spinner /> : <Icon name="refresh" size={13} />} Retry
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {connecting && data && (
+        <ConnectModal
+          clientId={client.id}
+          account={account}
+          onClose={() => setConnecting(false)}
+          onSaved={(d) => {
+            setData(d)
+            setConnecting(false)
+          }}
+        />
+      )}
+      {current && data && (
+        <TemplateModal
+          clientId={client.id}
+          template={current}
+          variables={data.variables}
+          onClose={() => setOpenTemplate(null)}
+          onSaved={setData}
+          onSent={() => void loadMessages()}
+        />
+      )}
+    </>
+  )
+}
+
+function TemplateBadge({ t }: { t: WhatsAppTemplate }) {
+  if (t.status !== 'APPROVED') return <Badge tone={TEMPLATE_STATUS_TONE[t.status] ?? 'gray'}>{t.status.toLowerCase().replace('_', ' ')}</Badge>
+  if (t.problem) return <Badge tone="gray" title={t.problem}>Can’t send</Badge>
+  if (!t.ready) return <Badge tone="amber" title={t.not_ready}>Needs variables</Badge>
+  return (
+    <Badge tone="green" dot>
+      Ready
+    </Badge>
+  )
+}
+
+function Fact({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="wa-fact">
+      <span className="muted small">{label}</span>
+      <span className={`truncate${mono ? ' mono small' : ''}`} title={value}>
+        {value}
+      </span>
+    </div>
+  )
+}
