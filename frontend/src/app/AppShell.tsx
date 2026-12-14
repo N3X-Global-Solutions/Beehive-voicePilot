@@ -17,6 +17,7 @@ import { AdminOverviewPage } from '@/features/overview/AdminOverviewPage'
 import { OverviewPage } from '@/features/overview/OverviewPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { UsagePage } from '@/features/usage/UsagePage'
+import { WhatsAppPage } from '@/features/whatsapp/WhatsAppPage'
 import { api, type Catalog, type Client, type Health } from '@/lib/api'
 import { creditsTone } from '@/lib/providers'
 import { allowedView, hashFor, viewFromHash, type Navigate, type View } from './routes'
@@ -56,6 +57,7 @@ const CLIENT_NAV: NavGroup[] = [
       { page: 'numbers', label: 'Phone line', icon: 'phone' },
       { page: 'leads', label: 'Leads', icon: 'leads' },
       { page: 'campaigns', label: 'Campaigns', icon: 'campaigns' },
+      { page: 'whatsapp', label: 'WhatsApp', icon: 'chat' },
       { page: 'calls', label: 'Call logs', icon: 'clock' },
     ],
   },
@@ -183,6 +185,8 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
     content = <CampaignsPage key={view.campaignId ?? 'list'} clients={list} navigate={navigate} campaignId={view.campaignId} />
   } else if (view.page === 'integrations') {
     content = <IntegrationsPage clients={list} notice={view.notice} navigate={navigate} onToolsChanged={reload} />
+  } else if (view.page === 'whatsapp') {
+    content = <WhatsAppPage clients={list} navigate={navigate} />
   } else if (view.page === 'knowledge') {
     content = <KnowledgePage clients={list} />
   } else if (view.page === 'numbers') {

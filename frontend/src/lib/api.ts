@@ -403,6 +403,8 @@ export type Campaign = {
   finished_at: string | null
   next_window_at: string | null // running but outside calling hours: when calls resume
   stats: { by_status: Partial<Record<EntryStatus, number>>; outcomes: Partial<Record<LeadOutcome, number>> }
+  whatsapp: WhatsAppChoices // which template goes out after which call ending
+  whatsapp_stats: Record<WhatsAppMessageStatus, number>
 }
 
 export type CampaignEntry = {
@@ -417,6 +419,7 @@ export type CampaignEntry = {
   outcome: LeadOutcome | ''
   updated_at: string
   lead: { id: string; name: string; phone: string; summary: string }
+  whatsapp: { status: WhatsAppMessageStatus; trigger: WhatsAppTrigger; template: string; error: string } | null // its latest WhatsApp message
 }
 
 export type CampaignInput = {
@@ -433,6 +436,7 @@ export type CampaignInput = {
   max_concurrent: number
   max_attempts: number
   retry_gap_minutes: number
+  whatsapp: WhatsAppChoices
 }
 
 export type CampaignPreview = {
@@ -440,6 +444,94 @@ export type CampaignPreview = {
   eligible: number
   excluded: { already_called: number; existing: number; in_campaign: number; do_not_call: number }
   sample: { id: string; name: string; phone: string }[]
+}
+
+// ---------------------------------------------------------------- WhatsApp follow-ups (backend: app/integrations/whatsapp.py)
+
+/** When a campaign sends a template: the call wasn't answered, or the after-call outcome. */
+export type WhatsAppTrigger = 'not_answered' | 'interested' | 'callback' | 'not_interested' | 'no_decision'
+/** not_answered only: once the campaign has used every try (final), or after the first missed call. */
+export type WhatsAppWhen = 'final' | 'first'
+export type WhatsAppChoice = { name: string; language: string; when?: WhatsAppWhen }
+export type WhatsAppChoices = Partial<Record<WhatsAppTrigger, WhatsAppChoice>>
+
+export type WhatsAppAccount = {
+  id: string
+  client_id: string
+  business_account_id: string
+  phone_number_id: string
+  enabled: boolean
+  display_phone: string
+  verified_name: string
+  quality_rating: string
+  status: 'ok' | 'error'
+  status_detail: string
+  checked_at: string | null
+  templates_synced_at: string | null
+  token_set: boolean
+  token_hint: string // the token's last characters, e.g. "…a1b2"
+  created_at: string
+  updated_at: string
+}
+
+/** Something to fill when sending a template: a variable, a media header's link, a link button's ending or a coupon code. */
+export type WhatsAppSlot = {
+  id: string // e.g. "body:1", "header:media", "button:0"
+  part: 'header' | 'body' | 'media' | 'url' | 'coupon'
+  var: string
+  label: string
+  example: string // Meta's example value, if any
+  value: string // what fills it: text with {{variables}}
+}
+
+export type WhatsAppTemplate = {
+  key: string // "<name>:<language>"
+  name: string
+  language: string
+  status: string // APPROVED | PENDING | REJECTED | PAUSED | DISABLED…
+  category: string // MARKETING | UTILITY | AUTHENTICATION
+  header: { format?: string; text?: string }
+  body: string
+  footer: string
+  buttons: { type: string; text: string }[]
+  slots: WhatsAppSlot[]
+  problem: string // why it can never be sent from here
+  ready: boolean
+  not_ready: string // what to do before it can be sent
+}
+
+export type WhatsAppMessageStatus = 'pending' | 'sent' | 'failed'
+
+export type WhatsAppOverview = {
+  account: WhatsAppAccount | null
+  templates: WhatsAppTemplate[]
+  triggers: { id: WhatsAppTrigger; label: string; hint: string }[]
+  variables: string[]
+  counts: Record<WhatsAppMessageStatus, number>
+}
+
+export type WhatsAppAccountInput = { business_account_id: string; phone_number_id: string; access_token: string; enabled: boolean }
+
+export type WhatsAppMessage = {
+  id: string
+  client_id: string
+  campaign_id: string
+  campaign_name: string
+  lead_id: string
+  lead_name: string
+  call_id: string
+  trigger: WhatsAppTrigger | 'test'
+  to_phone: string
+  template: string
+  language: string
+  preview: string
+  status: WhatsAppMessageStatus
+  attempts: number
+  next_at: string
+  wa_message_id: string
+  error: string
+  created_at: string
+  sent_at: string | null
 }
 
 export type KnowledgeDoc = {
@@ -725,6 +817,20 @@ export const api = {
   createCampaign: (clientId: string, campaign: CampaignInput) =>
     request<Campaign>(`/api/clients/${clientId}/campaigns`, { method: 'POST', body: JSON.stringify(campaign) }),
   campaignAction: (id: string, action: 'pause' | 'resume' | 'cancel') => request<Campaign>(`/api/campaigns/${id}/${action}`, { method: 'POST' }),
+  updateCampaignWhatsApp: (id: string, whatsapp: WhatsAppChoices) =>
+    request<Campaign>(`/api/campaigns/${id}/whatsapp`, { method: 'PUT', body: JSON.stringify({ whatsapp }) }),
+  whatsapp: (clientId: string) => request<WhatsAppOverview>(`/api/clients/${clientId}/whatsapp`),
+  saveWhatsApp: (clientId: string, account: WhatsAppAccountInput) =>
+    request<WhatsAppOverview>(`/api/clients/${clientId}/whatsapp`, { method: 'PUT', body: JSON.stringify(account) }),
+  disconnectWhatsApp: (clientId: string) => request<void>(`/api/clients/${clientId}/whatsapp`, { method: 'DELETE' }),
+  syncWhatsAppTemplates: (clientId: string) => request<WhatsAppOverview>(`/api/clients/${clientId}/whatsapp/sync`, { method: 'POST' }),
+  saveWhatsAppTemplateParams: (clientId: string, name: string, language: string, params: Record<string, string>) =>
+    request<WhatsAppOverview>(`/api/clients/${clientId}/whatsapp/template-params`, { method: 'PUT', body: JSON.stringify({ name, language, params }) }),
+  testWhatsApp: (clientId: string, name: string, language: string, phone: string) =>
+    request<WhatsAppMessage>(`/api/clients/${clientId}/whatsapp/test`, { method: 'POST', body: JSON.stringify({ name, language, phone }) }),
+  whatsappMessages: (clientId: string, status: WhatsAppMessageStatus | '' = '') =>
+    request<{ items: WhatsAppMessage[]; counts: Record<WhatsAppMessageStatus, number> }>(`/api/clients/${clientId}/whatsapp/messages${status ? `?status=${status}` : ''}`),
+  resendWhatsApp: (id: string) => request<WhatsAppMessage>(`/api/whatsapp-messages/${id}/resend`, { method: 'POST' }),
   knowledge: (clientId: string) => request<KnowledgeList>(`/api/knowledge?client_id=${encodeURIComponent(clientId)}`),
   knowledgeDoc: (id: string) => request<KnowledgeDoc>(`/api/knowledge/${id}`),
   addKnowledge: (clientId: string, doc: KnowledgeInput) => request<KnowledgeDoc>(`/api/clients/${clientId}/knowledge`, { method: 'POST', body: JSON.stringify(doc) }),

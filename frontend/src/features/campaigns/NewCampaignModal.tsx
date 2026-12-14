@@ -6,6 +6,7 @@ import { Field, IconChip, Section, Spinner, Toggle } from '@/components/ui'
 import { api, type Campaign, type CampaignInput, type CampaignPreview, type Client, type LeadSource } from '@/lib/api'
 import { DAY_NAMES, SOURCE } from '@/lib/leads'
 import { liveAgents } from '@/lib/agents'
+import { WhatsAppFollowUps } from './WhatsAppFollowUps'
 
 const GAPS = [
   { minutes: 15, label: '15 minutes' },
@@ -43,6 +44,7 @@ export function NewCampaignModal({
     max_concurrent: 2,
     max_attempts: 3,
     retry_gap_minutes: 120,
+    whatsapp: {},
   }))
   const [later, setLater] = useState(false)
   const [startLocal, setStartLocal] = useState('')
@@ -274,6 +276,10 @@ export function NewCampaignModal({
             ))}
           </select>
         </Field>
+      </Section>
+
+      <Section icon="chat" title="WhatsApp follow-up" description="Optional: send an approved WhatsApp template after the call, depending on how it ended." single>
+        <WhatsAppFollowUps clientId={client.id} value={value.whatsapp} onChange={(v) => set('whatsapp', v)} navigate={navigate} />
       </Section>
     </Modal>
   )

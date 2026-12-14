@@ -172,6 +172,10 @@ class Campaign(SQLModel, table=True):
     max_attempts: int = 3  # calls per lead, including the first
     retry_gap_minutes: int = 120
     filters: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))  # how the leads were chosen
+    # WhatsApp follow-ups (app.integrations.whatsapp): which approved template goes to a lead after
+    # its call ends this way. {trigger: {"name": template name, "language": code}}; trigger is
+    # not_answered or an outcome. Empty = no WhatsApp messages.
+    whatsapp: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     total: int = 0
     fail_streak: int = 0  # dial errors in a row; 3 pauses the campaign
     last_error: str = ""
@@ -353,6 +357,61 @@ class WebhookDelivery(SQLModel, table=True):
     delivered_at: datetime | None = None
 
 
+class WhatsAppAccount(SQLModel, table=True):
+    """A client's own WhatsApp Business number on Meta's WhatsApp Cloud API, used to send approved
+    template messages after campaign calls (app.integrations.whatsapp). One per client. The access
+    token is encrypted (app.core.crypto) and never sent to the browser."""
+
+    id: str = Field(default_factory=_id, primary_key=True)
+    client_id: str = Field(foreign_key="client.id", index=True, unique=True)
+    business_account_id: str  # the WhatsApp Business Account (WABA) id: where the templates live
+    phone_number_id: str  # the sending number's id (not the number itself)
+    secrets: str = ""  # encrypted {"access_token": ...}
+    enabled: bool = True  # False = nothing is sent (queued messages wait)
+    # From Meta when the connection is checked.
+    display_phone: str = ""
+    verified_name: str = ""
+    quality_rating: str = ""
+    status: str = "ok"  # ok | error (Meta refused the token or the number)
+    status_detail: str = ""
+    checked_at: datetime | None = None
+    # The account's message templates as Meta last listed them (name, language, status, category,
+    # components...), refreshed on connect and on "Refresh templates".
+    templates: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    templates_synced_at: datetime | None = None
+    # What fills each template's variables: {"<name>:<language>": {slot id: text with {{variables}}}}.
+    template_params: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: datetime = Field(default_factory=_now)
+    updated_at: datetime = Field(default_factory=_now)
+
+
+class WhatsAppMessage(SQLModel, table=True):
+    """One WhatsApp template message to one lead: queued when a campaign call ends, sent by a
+    background worker with retries, and kept as the log on the WhatsApp page."""
+
+    id: str = Field(default_factory=_id, primary_key=True)
+    client_id: str = Field(index=True)
+    campaign_id: str = Field(default="", index=True)
+    lead_id: str = Field(default="", index=True)
+    call_id: str = ""
+    trigger: str = ""  # not_answered | an outcome (interested, callback...) | test
+    # "<campaign id>:<lead id>" so a lead gets at most one follow-up per campaign; "" for tests.
+    dedupe_key: str = Field(default="", index=True)
+    to_phone: str = ""  # E.164
+    template: str = ""
+    language: str = ""
+    # The template's filled-in components, exactly as sent to Meta.
+    components: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    preview: str = ""  # the message body with its variables filled in, for the log
+    status: str = Field(default="pending", index=True)  # pending | sent | failed
+    attempts: int = 0
+    next_at: datetime = Field(default_factory=_now, index=True)
+    wa_message_id: str = ""  # Meta's id for the sent message (wamid...)
+    error: str = ""
+    created_at: datetime = Field(default_factory=_now, index=True)
+    sent_at: datetime | None = None
+
+
 class UsageCharge(SQLModel, table=True):
     """Provider spend outside calls: text chat tests and phrase translation (AI model tokens)."""
 
@@ -398,6 +457,7 @@ def init_db() -> None:
         conn.execute(text("UPDATE callsession SET lead_id = '' WHERE lead_id IS NULL"))
         conn.execute(text("UPDATE callsession SET campaign_id = '' WHERE campaign_id IS NULL"))
         conn.execute(text("UPDATE campaign SET always_on = 0 WHERE always_on IS NULL"))
+        conn.execute(text("UPDATE campaign SET whatsapp = '{}' WHERE whatsapp IS NULL"))
         conn.execute(text("UPDATE syncjob SET progress = '{}' WHERE progress IS NULL"))
         # create_all() doesn't add indexes to tables that already existed.
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_callsession_lead_id ON callsession (lead_id)"))

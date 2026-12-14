@@ -161,12 +161,14 @@ def on_call_ended(db: Session, call: CallSession) -> None:
     lead.updated_at = stamp
     db.add(lead)
     if not answered:
-        from app.integrations import slack, webhooks  # avoids an import cycle at load
+        from app.integrations import slack, webhooks, whatsapp  # avoids an import cycle at load
 
         # Final when no more tries are coming: a manual call, or the campaign gave up.
         final = entry is None or entry.status == "unreachable"
         slack.notify_missed(db, call, final=final)
         webhooks.notify_missed(db, call, final=final)
+        if call.status in ("no_answer", "busy"):  # rang out or busy (not a dial error on our side)
+            whatsapp.queue_for_call(db, call, "not_answered", final=final)
 
 
 def mark_calling(db: Session, lead: Lead, call: CallSession) -> None:

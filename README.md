@@ -80,6 +80,15 @@ Every call also gets:
 
 URLs that clients enter (tool URLs, knowledge-base pages) must be public: requests to this server, localhost or private networks are refused (`app/core/netguard.py`; set `ALLOW_PRIVATE_TOOL_URLS=true` only for local development).
 
+### WhatsApp follow-ups after campaign calls (client portal: WhatsApp)
+
+Each client connects its **own** WhatsApp Business number on Meta's WhatsApp Cloud API: its WhatsApp Business Account ID, phone number ID and an access token (best a permanent System User token with `whatsapp_business_messaging` and `whatsapp_business_management`; the temporary token on Meta's API Setup expires after 24 hours). Saving checks them with Meta and lists the account's message templates; the token is stored encrypted and never sent to the browser.
+
+- **Templates**: approved templates are listed with what fills each variable (`{{1}}` or named), a media header's link and a dynamic link button's ending: text with the lead's `{{variables}}` plus `{{business_name}}` and `{{callback_time}}`, e.g. `{{first_name|there}}`. A test send goes to any number. Authentication templates and some special formats (location headers, flows, catalogs, carousels) can't be sent.
+- **Per campaign** (when creating it, or Campaign → WhatsApp follow-ups → Edit): a template for each call ending: **not answered** (no answer or busy, or picked up and nobody spoke; sent once every try is used, or after the first missed call), **interested**, **call back**, **not interested**, **no decision**. Do not call and wrong number are left out on purpose, and do-not-call leads never get a message.
+- At most one message per outcome per lead per campaign, only for real phone calls. A background worker sends them within seconds and retries when Meta is busy; the WhatsApp page logs every message with its status and Meta's reason when one fails (Retry is there).
+- "Sent" means Meta accepted the message. Delivery and read receipts (and numbers that turn out not to be on WhatsApp) come through Meta's webhooks, which aren't subscribed to yet. `WHATSAPP_GRAPH_VERSION` (default `v24.0`) sets Meta's API version.
+
 ### Integrations: Zoho CRM, HubSpot, Salesforce, Bitrix24, Google Sheets, Google Calendar, Calendly, Slack, custom tools and webhooks (client portal)
 
 Clients connect their own accounts on **Integrations** (sidebar → Connect). N3X registers one OAuth app per provider; set its keys in `.env` (`ZOHO_CLIENT_ID/SECRET`, `HUBSPOT_CLIENT_ID/SECRET`, `SALESFORCE_CLIENT_ID/SECRET`, `GOOGLE_CLIENT_ID/SECRET`, `CALENDLY_CLIENT_ID/SECRET`, `OAUTH_REDIRECT_BASE`, see `.env.example`) and register the redirect URLs listed there. A provider without keys shows "Not set up on this server yet".

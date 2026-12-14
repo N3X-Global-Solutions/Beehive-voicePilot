@@ -1275,3 +1275,147 @@
     max-width: 200px;
   }
 }
+
+/* ---------------------------------------------------------------- WhatsApp (features/whatsapp, campaign follow-ups) */
+
+.wa-facts {
+  gap: 10px;
+}
+
+.wa-fact {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.9fr) minmax(0, 1.4fr);
+  gap: 10px;
+  align-items: baseline;
+  font-size: 13px;
+}
+
+.campaign-tiles.wa-counts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 18px;
+}
+
+.wa-msg-cell {
+  max-width: 340px;
+}
+
+.wa-preview,
+.wa-error {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+  max-width: 340px;
+}
+
+.wa-error {
+  color: var(--red-text);
+  margin-top: 4px;
+}
+
+/* A template drawn like a WhatsApp message bubble */
+.wa-bubble {
+  max-width: 420px;
+  padding: 10px 12px 8px;
+  border-radius: 4px 14px 14px 14px;
+  background: var(--green-soft);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wa-bubble p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.wa-head {
+  font-size: 14px;
+}
+
+.wa-media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 84px;
+  border-radius: 10px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 12.5px;
+  text-transform: capitalize;
+}
+
+.wa-var {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--green-text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.wa-var.empty {
+  color: var(--amber-text);
+}
+
+.wa-buttons {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  margin: 2px -12px -8px;
+}
+
+.wa-buttons span {
+  padding: 8px 12px;
+  text-align: center;
+  color: var(--blue-text);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.wa-buttons span + span {
+  border-top: 1px solid var(--border);
+}
+
+.wa-test {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.wa-test input {
+  flex: 1;
+  min-width: 0;
+}
+
+.wa-test + .inline-alert {
+  margin-top: 12px;
+}
+
+.wa-campaign {
+  margin-bottom: var(--gap);
+}
+
+.wa-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 14px 24px 16px;
+}
+
+.wa-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.wa-choice > .icon {
+  color: var(--faint);
+}

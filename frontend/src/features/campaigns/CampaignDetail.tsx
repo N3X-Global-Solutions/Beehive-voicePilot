@@ -3,9 +3,11 @@ import type { Navigate } from '@/app/routes'
 import { Icon } from '@/components/Icon'
 import { Badge, EmptyState, IconChip, Spinner } from '@/components/ui'
 import { LeadModal } from '@/features/leads/LeadModal'
-import { api, type Campaign, type CampaignEntry, type Client, type EntryStatus } from '@/lib/api'
+import { api, type Campaign, type CampaignEntry, type Client, type EntryStatus, type WhatsAppTrigger } from '@/lib/api'
 import { formatDate } from '@/lib/format'
 import { CAMPAIGN_STATUS, ENTRY_STATUS, OUTCOME, daysLabel, entryDetail, progressOf, windowLabel } from '@/lib/leads'
+import { MESSAGE_STATUS, TRIGGER_LABEL, templateLabel } from '@/lib/whatsapp'
+import { CampaignWhatsAppModal } from './CampaignWhatsAppModal'
 
 type Detail = Campaign & { entries: CampaignEntry[] }
 
@@ -25,6 +27,7 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
   const [busy, setBusy] = useState('')
   const [filter, setFilter] = useState<EntryStatus | ''>('')
   const [openLead, setOpenLead] = useState<string | null>(null)
+  const [editWhatsApp, setEditWhatsApp] = useState(false)
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
@@ -89,6 +92,9 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
   const { finished, pct } = progressOf(c)
   const client = clients.find((x) => x.id === c.client_id)
   const shown = filter ? c.entries.filter((e) => e.status === filter) : c.entries
+  const waChoices = Object.entries(c.whatsapp ?? {}) as [WhatsAppTrigger, NonNullable<Campaign['whatsapp'][WhatsAppTrigger]>][]
+  const waTotal = c.whatsapp_stats.sent + c.whatsapp_stats.failed + c.whatsapp_stats.pending
+  const showWhatsApp = waChoices.length > 0 || waTotal > 0
   const tiles: { label: string; value: number; tone?: string }[] = [
     { label: 'Leads', value: c.total },
     { label: 'Answered', value: s.done ?? 0, tone: 'green' },
@@ -193,6 +199,39 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
         </div>
       </div>
 
+      <div className="card wa-campaign">
+        <div className="card-head">
+          <div className="grow">
+            <h3>WhatsApp follow-ups</h3>
+            <p>
+              {waChoices.length === 0
+                ? 'No WhatsApp messages after calls.'
+                : `${c.whatsapp_stats.sent} sent · ${c.whatsapp_stats.failed} failed${c.whatsapp_stats.pending ? ` · ${c.whatsapp_stats.pending} queued` : ''}`}
+            </p>
+          </div>
+          {waTotal > 0 && (
+            <button className="btn btn-ghost btn-sm" onClick={() => navigate({ page: 'whatsapp' })}>
+              Messages
+            </button>
+          )}
+          <button className="btn btn-secondary btn-sm" onClick={() => setEditWhatsApp(true)}>
+            <Icon name="chat" size={14} /> {waChoices.length ? 'Edit' : 'Add'}
+          </button>
+        </div>
+        {waChoices.length > 0 && (
+          <div className="wa-choices">
+            {waChoices.map(([trigger, choice]) => (
+              <span key={trigger} className="wa-choice">
+                <span className="muted">{TRIGGER_LABEL[trigger]}</span>
+                <Icon name="arrowRight" size={13} />
+                <span className="mono small">{templateLabel(choice.name, choice.language)}</span>
+                {trigger === 'not_answered' && <span className="faint small">({choice.when === 'first' ? 'after the first missed call' : 'once every try is used'})</span>}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
       <div className="card">
         <div className="table-toolbar">
           <div className="segmented">
@@ -220,6 +259,7 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
                   <th>Status</th>
                   <th className="num">Tries</th>
                   <th>Outcome</th>
+                  {showWhatsApp && <th>WhatsApp</th>}
                   <th>Details</th>
                 </tr>
               </thead>
@@ -244,6 +284,17 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
                         {e.attempts}/{c.max_attempts}
                       </td>
                       <td>{e.outcome ? <Badge tone={OUTCOME[e.outcome].tone}>{OUTCOME[e.outcome].label}</Badge> : <span className="faint">–</span>}</td>
+                      {showWhatsApp && (
+                        <td>
+                          {e.whatsapp ? (
+                            <Badge tone={MESSAGE_STATUS[e.whatsapp.status].tone} title={[e.whatsapp.template, e.whatsapp.error].filter(Boolean).join(': ')}>
+                              {MESSAGE_STATUS[e.whatsapp.status].label}
+                            </Badge>
+                          ) : (
+                            <span className="faint">–</span>
+                          )}
+                        </td>
+                      )}
                       <td className="muted small entry-detail" title={detail}>
                         {detail || <span className="faint">–</span>}
                       </td>
@@ -256,6 +307,17 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
         )}
       </div>
 
+      {editWhatsApp && (
+        <CampaignWhatsAppModal
+          campaign={c}
+          navigate={navigate}
+          onClose={() => setEditWhatsApp(false)}
+          onSaved={() => {
+            setEditWhatsApp(false)
+            setTick((n) => n + 1)
+          }}
+        />
+      )}
       {openLead && client && <LeadModal key={openLead} leadId={openLead} client={client} navigate={navigate} onClose={() => setOpenLead(null)} onChanged={() => setTick((n) => n + 1)} />}
     </>
   )
