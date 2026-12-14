@@ -4,7 +4,6 @@ import type { Role } from '@/lib/api'
 // The current page lives in the URL hash, so refresh, deep links and the back button work.
 
 export type AgentTab = ConfigTab | 'logs'
-export type WizardStep = 1 | 2 | 3 | 4
 
 export type View =
   | { page: 'overview' }
@@ -20,7 +19,7 @@ export type View =
   | { page: 'calls'; callId?: string }
   | { page: 'usage' }
   | { page: 'settings' }
-  | { page: 'new'; clientId?: string; draftId?: string; step?: WizardStep }
+  | { page: 'new'; clientId?: string }
   | { page: 'agent'; clientId: string; agentId: string; tab: AgentTab }
 
 // Old links to the removed Tools tab (#/agents/<client>/<agent>/tools) open the Prompt tab.
@@ -40,10 +39,10 @@ export function allowedView(view: View, role: Role): View {
 }
 
 export function viewFromHash(hash = window.location.hash): View {
-  const [page, a, b, c, d] = hash.replace(/^#\/?/, '').split('/')
+  const [page, a, b, c] = hash.replace(/^#\/?/, '').split('/')
   switch (page) {
     case 'agents':
-      if (a === 'new') return { page: 'new', clientId: b || undefined, draftId: c || undefined, step: ([1, 2, 3, 4] as const).find((n) => String(n) === d) }
+      if (a === 'new') return { page: 'new', clientId: b || undefined }
       if (a && b) return { page: 'agent', clientId: a, agentId: b, tab: AGENT_TABS.includes(c as AgentTab) ? (c as AgentTab) : 'prompt' }
       return { page: 'agents' }
     case 'agent': // links from before the redesign
@@ -90,7 +89,6 @@ export function hashFor(view: View): string {
     case 'calls':
       return view.callId ? `#/calls/${view.callId}` : '#/calls'
     case 'new':
-      if (view.clientId && view.draftId) return `#/agents/new/${view.clientId}/${view.draftId}/${view.step ?? 1}`
       return view.clientId ? `#/agents/new/${view.clientId}` : '#/agents/new'
     case 'agent':
       return `#/agents/${view.clientId}/${view.agentId}/${view.tab}`

@@ -5,7 +5,6 @@ import { Modal } from '@/components/Modal'
 import { Field, IconChip, Section, Spinner, Toggle } from '@/components/ui'
 import { api, type Campaign, type CampaignInput, type CampaignPreview, type Client, type LeadSource } from '@/lib/api'
 import { DAY_NAMES, SOURCE } from '@/lib/leads'
-import { liveAgents } from '@/lib/agents'
 import { WhatsAppFollowUps } from './WhatsAppFollowUps'
 
 const GAPS = [
@@ -32,7 +31,7 @@ export function NewCampaignModal({
   const lines = client.phone_lines
   const [value, setValue] = useState<CampaignInput>(() => ({
     name: `Campaign ${new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`,
-    agent_id: liveAgents(client)[0]?.id ?? '',
+    agent_id: client.agents[0]?.id ?? '',
     line_id: (lines.find((l) => l.status === 'ok') ?? lines[0])?.id ?? '',
     sources: [],
     created_after: null,
@@ -90,14 +89,14 @@ export function NewCampaignModal({
     }
   }
 
-  if (lines.length === 0 || liveAgents(client).length === 0) {
+  if (lines.length === 0 || client.agents.length === 0) {
     return (
       <Modal size="md" title="New campaign" subtitle={client.name} leading={<IconChip icon="megaphone" tone="brand" />} onClose={onClose}>
         <div className="credit-form">
           <div className="banner tone-amber" style={{ margin: 0 }}>
             <Icon name="alert" />
             <span className="grow">
-              {liveAgents(client).length === 0 ? 'Create an agent first.' : 'Campaigns call from your own phone number. Add your Exotel or Plivo number first.'}
+              {client.agents.length === 0 ? 'Create an agent first.' : 'Campaigns call from your own phone number. Add your Exotel or Plivo number first.'}
             </span>
           </div>
           {lines.length === 0 && (
@@ -140,7 +139,7 @@ export function NewCampaignModal({
         </Field>
         <Field label="Agent" hint="Its greeting and prompt can use {{first_name}} and the lead's other details.">
           <select value={value.agent_id} onChange={(e) => set('agent_id', e.target.value)}>
-            {liveAgents(client).map((a) => (
+            {client.agents.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
               </option>
