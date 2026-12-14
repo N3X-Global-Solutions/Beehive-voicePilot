@@ -1,5 +1,5 @@
 /* Admin console + client portal: admin overview, onboarding wizard, client access, client numbers.
-   Built from the same tokens as the rest of the app (VoicePilot green; colour for status only). */
+   Built from the same tokens as the rest of the app (flat graphite + teal; colour for status only). */
 
 /* ================================================================ overview banner */
 
@@ -185,7 +185,7 @@
 }
 
 .attention-list li + li {
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--border);
 }
 
 .all-clear {
@@ -217,7 +217,7 @@
 }
 
 .client-link:hover .cell-title {
-  color: var(--link);
+  color: var(--brand-text);
 }
 
 .portal-cell {
@@ -228,13 +228,13 @@
 }
 
 .portal-cell:hover .cell-sub {
-  color: var(--link);
+  color: var(--brand-text);
 }
 
 /* ================================================================ client modal: portal access */
 
 .modal-tabs {
-  padding: 8px 24px 0;
+  padding: 12px 20px 0;
 }
 
 .modal-tabs .tabs {
@@ -245,7 +245,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 20px 24px 24px;
+  padding: 18px 20px 22px;
 }
 
 .access-intro {
@@ -273,24 +273,24 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px 18px;
-  border: var(--border-w) solid var(--line);
-  border-radius: var(--radius-card);
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 
 .login-item.disabled {
-  background: var(--surface-3);
+  background: var(--surface-2);
 }
 
 .login-item.disabled .login-top .cell-title {
-  color: var(--ink-3);
+  color: var(--muted);
 }
 
 .login-item.new {
   border-style: dashed;
-  border-color: var(--line-strong);
-  background: var(--surface-3);
+  border-color: var(--border-strong);
+  background: var(--surface-2);
 }
 
 .login-top {
@@ -310,7 +310,7 @@
   flex-wrap: wrap;
   gap: 6px;
   padding-top: 12px;
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--border);
 }
 
 .login-actions .btn-danger {
@@ -325,7 +325,7 @@
 }
 
 .profile-form {
-  padding: 22px 24px;
+  padding: 20px;
 }
 
 /* ================================================================ onboarding wizard */
@@ -343,10 +343,10 @@
   list-style: none;
   margin: 0;
   padding: 10px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-lg);
   background: var(--surface);
-  border: var(--border-w) solid var(--line);
-  box-shadow: var(--shadow-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
 }
 
 .wizard-step {
@@ -357,7 +357,7 @@
   width: 100%;
   padding: 10px 12px;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius);
   background: none;
   font: inherit;
   color: inherit;
@@ -375,12 +375,7 @@
 }
 
 .wizard-step.current {
-  background: var(--brand);
-  color: #fff;
-}
-
-.wizard-step.current .wizard-text span {
-  color: var(--sidebar-ink);
+  background: var(--brand-soft);
 }
 
 /* connector between the step dots */
@@ -392,7 +387,7 @@
   height: 12px;
   width: 2px;
   border-radius: 1px;
-  background: var(--line);
+  background: var(--border);
 }
 
 .wizard-dot {
@@ -404,22 +399,21 @@
   border-radius: 50%;
   font-size: 12.5px;
   font-weight: 700;
-  background: var(--surface-2);
-  color: var(--ink-2);
-  border: 1px solid var(--line);
+  background: var(--surface-3);
+  color: var(--muted);
+  border: 1px solid var(--border);
 }
 
-/* Like VoicePilot's step bar: the current step is filled brand green with a light-green number tile. */
 .wizard-step.current .wizard-dot {
-  background: var(--brand-soft);
-  border-color: transparent;
-  color: var(--brand-ink);
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-fg);
 }
 
 .wizard-step.done .wizard-dot {
-  background: var(--brand-chip);
+  background: var(--green-soft);
   border-color: transparent;
-  color: var(--link);
+  color: var(--green-text);
 }
 
 .wizard-text {
@@ -429,17 +423,17 @@
 }
 
 .wizard-text strong {
-  font-size: var(--fs-14);
+  font-size: 13.5px;
   font-weight: 700;
 }
 
 .wizard-text span {
-  font-size: var(--fs-12);
-  color: var(--ink-3);
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .wizard-step.current .wizard-text strong {
-  color: #fff;
+  color: var(--brand-text);
 }
 
 .wizard-body {
@@ -451,11 +445,11 @@
   align-items: center;
   gap: 10px;
   margin-top: var(--gap);
-  padding: 16px 20px;
-  border-radius: var(--radius-card);
+  padding: 14px 18px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
-  border: var(--border-w) solid var(--line);
-  box-shadow: var(--shadow-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
 }
 
 .password-preview {
@@ -463,9 +457,9 @@
   align-items: center;
   gap: 12px;
   padding: 12px 14px;
-  border-radius: var(--radius-md);
-  background: var(--surface-3);
-  border: var(--border-w) dashed var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px dashed var(--border-strong);
 }
 
 .password-preview code {
@@ -482,16 +476,15 @@
   align-items: center;
   gap: 14px;
   padding: 16px;
-  border-radius: var(--radius-lg);
-  background: var(--surface-3);
-  border: 1px solid var(--line-soft);
-  font-size: var(--fs-13);
-  color: var(--ink-2);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: 13px;
+  color: var(--text-2);
   line-height: 1.55;
 }
 
 .review-card .card-head {
-  min-height: 56px;
+  height: 52px;
 }
 
 .review-kv {
@@ -519,10 +512,9 @@
 }
 
 .done-head h1 {
-  font-family: var(--font-heading);
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: var(--tracking-heading);
+  font-size: 21px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
 }
 
 .done-grid {
@@ -565,11 +557,11 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 22px;
-  border-radius: var(--radius-card);
+  padding: 20px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
-  border: var(--border-w) solid var(--line);
-  box-shadow: var(--shadow-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
   text-align: left;
   font: inherit;
   color: inherit;
@@ -580,7 +572,8 @@
 }
 
 .number-card:hover {
-  border-color: var(--line-strong);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow);
 }
 
 .number-card .top {
@@ -590,18 +583,16 @@
 }
 
 .number-card h3 {
-  font-family: var(--mono);
-  font-size: var(--fs-17);
-  font-weight: 600;
-  letter-spacing: 0;
+  font-size: 15.5px;
+  font-weight: 700;
 }
 
 .number-card .answers {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--fs-13);
-  color: var(--ink-2);
+  font-size: 13px;
+  color: var(--text-2);
 }
 
 .number-card .foot {
@@ -610,17 +601,17 @@
   justify-content: space-between;
   padding-top: 14px;
   margin-top: auto;
-  border-top: 1px solid var(--line-soft);
-  font-size: var(--fs-12);
-  color: var(--ink-3);
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .number-card .open {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-weight: 700;
-  color: var(--link);
+  font-weight: 650;
+  color: var(--brand-text);
 }
 
 /* client settings: change password */
@@ -688,8 +679,4 @@
     flex-direction: column;
     align-items: flex-start;
   }
-}
-
-.wizard-step.current:not(:disabled):hover {
-  background: var(--brand-hover);
 }

@@ -84,19 +84,11 @@ export function AgentsPage({ clients, catalog, health, navigate }: { clients: Cl
             <div className="agent-grid">
               {shown.map(({ client, agent }) => {
                 const v = voice(agent.config.tts_provider, agent.config.voice)
-                // A Create agent wizard draft opens back in the wizard, where it was left.
-                const draft = agent.config.profile?.status === 'draft'
-                const lastStep = Math.max(1, ...(agent.config.profile?.visited_steps ?? [1]))
-                const step = (Math.min(4, lastStep) as 1 | 2 | 3 | 4)
                 return (
                   <button
                     key={agent.id}
                     className="agent-card"
-                    onClick={() =>
-                      draft
-                        ? navigate({ page: 'new', clientId: client.id, draftId: agent.id, step })
-                        : navigate({ page: 'agent', clientId: client.id, agentId: agent.id, tab: 'prompt' })
-                    }
+                    onClick={() => navigate({ page: 'agent', clientId: client.id, agentId: agent.id, tab: 'prompt' })}
                   >
                     <div className="top">
                       <Avatar name={agent.name} seed={agent.id} size="lg" square />
@@ -104,12 +96,7 @@ export function AgentsPage({ clients, catalog, health, navigate }: { clients: Cl
                         <h3 className="truncate">{agent.name}</h3>
                         <span className="client">{isAdmin ? client.name : `${catalog?.languages[agent.config.language] ?? agent.config.language} · v${agent.version}`}</span>
                       </div>
-                      {draft && (
-                        <Badge tone="amber" title="Not live yet: finish it in Create agent">
-                          Draft
-                        </Badge>
-                      )}
-                      {!draft && (health?.inbound_agent_id === agent.id || client.phone_lines.some((l) => l.inbound_agent_id === agent.id)) && (
+                      {(health?.inbound_agent_id === agent.id || client.phone_lines.some((l) => l.inbound_agent_id === agent.id)) && (
                         <Badge tone="brand" icon="inbound" title="Answers inbound calls">
                           Inbound
                         </Badge>
@@ -133,9 +120,11 @@ export function AgentsPage({ clients, catalog, health, navigate }: { clients: Cl
                       )}
                     </div>
                     <div className="foot">
-                      <span>{draft ? `Draft · saved ${timeAgo(agent.updated_at)}` : `v${agent.version} · updated ${timeAgo(agent.updated_at)}`}</span>
+                      <span>
+                        v{agent.version} · updated {timeAgo(agent.updated_at)}
+                      </span>
                       <span className="open">
-                        {draft ? 'Continue' : 'Open'} <Icon name="arrowRight" size={14} />
+                        Open <Icon name="arrowRight" size={14} />
                       </span>
                     </div>
                   </button>

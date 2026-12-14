@@ -2,12 +2,13 @@ import { useState, type FormEvent } from 'react'
 import type { Navigate } from '@/app/routes'
 import { useSession } from '@/app/session'
 import { Icon } from '@/components/Icon'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { Avatar, Badge, CopyField, Dot, Field, IconChip, PageHead, Section, Spinner } from '@/components/ui'
 import { agentIndex } from '@/features/calls/useCalls'
 import { api, type Catalog, type Client, type Health, type PartKind, type Price } from '@/lib/api'
 import { PART_LABEL_LOWER, SOURCE_LABEL, priceText } from '@/lib/providers'
 
-/** Admin: account, integrations status, webhook URLs and credit guards.
+/** Admin: account, appearance, integrations status, webhook URLs and credit guards.
  *  Client logins get their own account page (ClientSettings). */
 export function SettingsPage(props: {
   health: Health | null
@@ -53,7 +54,7 @@ function AdminSettings({
 
   return (
     <div style={{ maxWidth: 900 }}>
-      <PageHead eyebrow="Account" title="Settings" description="Your account and the server's configuration." />
+      <PageHead eyebrow="Account" title="Settings" description="Your account, appearance and the server's configuration." />
 
       <div className="stack">
         <div className="card">
@@ -78,6 +79,11 @@ function AdminSettings({
               </button>
               .
             </p>
+          </Section>
+          <Section icon="sun" title="Appearance" description="Light, dark, or follow your system setting." single>
+            <div style={{ maxWidth: 320 }}>
+              <ThemeToggle labels />
+            </div>
           </Section>
         </div>
 
@@ -223,7 +229,7 @@ function RateRow({ label, value, env, flag, note }: { label: string; value: stri
   )
 }
 
-/** Client portal: their own account (password, sign out) and their company details. */
+/** Client portal: their own account (password, sign out), appearance, and their company details. */
 function ClientSettings({ client, onSignOut }: { client: Client | undefined; onSignOut: () => void }) {
   const { me } = useSession()
   const [current, setCurrent] = useState('')
@@ -254,7 +260,7 @@ function ClientSettings({ client, onSignOut }: { client: Client | undefined; onS
 
   return (
     <div style={{ maxWidth: 900 }}>
-      <PageHead eyebrow="Account" title="Settings" description="Your sign-in and password." />
+      <PageHead eyebrow="Account" title="Settings" description="Your sign-in, password and appearance." />
       <div className="stack">
         <div className="card">
           <Section icon="user" title="Account" description="The login your administrator created for you.">
@@ -298,6 +304,11 @@ function ClientSettings({ client, onSignOut }: { client: Client | undefined; onS
                 </div>
               )}
             </form>
+          </Section>
+          <Section icon="sun" title="Appearance" description="Light, dark, or follow your system setting." single>
+            <div style={{ maxWidth: 320 }}>
+              <ThemeToggle labels />
+            </div>
           </Section>
         </div>
 
