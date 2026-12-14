@@ -8,6 +8,7 @@ import { agentIndex } from '@/features/calls/useCalls'
 import { api, type CallSession, type Client, type Lead } from '@/lib/api'
 import { formatDate, timeAgo } from '@/lib/format'
 import { LEAD_STATUS, OUTCOME, crmLink, leadName, sourceLabel } from '@/lib/leads'
+import { liveAgents } from '@/lib/agents'
 
 type Detail = Lead & { calls: CallSession[]; crm_url?: string }
 
@@ -29,7 +30,7 @@ export function LeadModal({
   const [form, setForm] = useState<Detail | null>(null)
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null)
-  const [agentId, setAgentId] = useState(client.agents[0]?.id ?? '')
+  const [agentId, setAgentId] = useState(liveAgents(client)[0]?.id ?? '')
   const [lineId, setLineId] = useState(client.phone_lines.find((l) => l.status === 'ok')?.id ?? client.phone_lines[0]?.id ?? '')
   const agents = useMemo(() => agentIndex([client]), [client])
 
@@ -226,7 +227,7 @@ export function LeadModal({
           ) : (
             <div className="stack-sm">
               <select value={agentId} onChange={(e) => setAgentId(e.target.value)} aria-label="Agent">
-                {client.agents.map((a) => (
+                {liveAgents(client).map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
                   </option>

@@ -96,6 +96,26 @@ async def check_line(line_id: str, who: Principal = Depends(principal), db: Sess
     return lines.line_out(line)
 
 
+class InboundAgentIn(BaseModel):
+    agent_id: str = ""  # "" = no agent answers this number
+
+
+@router.put("/api/phone-lines/{line_id}/inbound-agent")
+def set_line_agent(line_id: str, body: InboundAgentIn, who: Principal = Depends(principal), db: Session = Depends(get_session)):
+    """Choose the agent that answers calls to this number (the Create agent wizard's "Go live"),
+    without resending the number's settings."""
+    line = line_or_404(db, line_id, who)
+    if body.agent_id:
+        agent = db.get(Agent, body.agent_id)
+        if not agent or agent.client_id != line.client_id:
+            raise HTTPException(422, "The answering agent must belong to this client.")
+    line.inbound_agent_id = body.agent_id
+    db.add(line)
+    db.commit()
+    db.refresh(line)
+    return lines.line_out(line)
+
+
 @router.delete("/api/phone-lines/{line_id}")
 async def delete_line(line_id: str, who: Principal = Depends(principal), db: Session = Depends(get_session)):
     """Remove the number. For Plivo, give the number back its previous application first."""

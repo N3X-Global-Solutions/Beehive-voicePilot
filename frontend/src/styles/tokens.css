@@ -1,79 +1,80 @@
-/* Design tokens — VoicePilot "Graphite + Teal".
-   Flat colours only (no gradients). Colour is reserved for the accent and for status. */
+/* Design tokens: the prototype's token names, mapped onto the VoicePilot palette
+   (src/vp/tokens.css, imported first). Light only, like the VoicePilot design.
+   Colour is reserved for the accent and for status.
+   Don't redefine a VoicePilot token here with another value: the VoicePilot CSS modules read
+   them too (--brand-soft, --radius-lg and --radius-sm are VoicePilot's; the prototype's light
+   tint is --brand-soft-2 and its card radius --radius-card). */
 
 :root {
   /* Surfaces & text */
-  --bg: #f6f7f9;
+  --bg: #f7f3ea;
   --surface: #ffffff;
-  --surface-2: #f9fafb;
-  --surface-3: #f1f3f5;
-  --border: #e5e7eb;
-  --border-strong: #d1d5db;
-  --text: #111827;
-  --text-2: #374151;
-  --muted: #6b7280;
-  --faint: #9ca3af;
+  --surface-2: #f3efe6;
+  --surface-3: #fbf9f4;
+  --border: #dfd8cb;
+  --border-strong: #c9c1b2;
+  --text: #1b231c;
+  --text-2: #2c362f;
+  --muted: #5b665f;
+  --faint: #666f68;
 
-  /* Accent: deep teal */
-  --brand: #0f766e;
-  --brand-hover: #115e59;
-  --brand-soft: #e6f4f1;
-  --brand-text: #0f766e;
+  /* Accent: VoicePilot green */
+  --brand: #1f4d2b;
+  --brand-hover: #2a5a36;
+  --brand-text: #2f7c3a;
   --brand-fg: #ffffff;
-  --ring: rgba(15, 118, 110, 0.2);
+  --ring: rgba(47, 125, 58, 0.22);
 
   /* Status & data tones: base / soft background / readable text */
   --blue: #2563eb;
-  --blue-soft: #eef4ff;
-  --blue-text: #1d4ed8;
-  --green: #16a34a;
-  --green-soft: #ecf8f0;
-  --green-text: #15803d;
+  --blue-soft: #eff6ff;
+  --blue-text: #1e40af;
+  --green: #3f9a4a;
+  --green-soft: #f1f8ef;
+  --green-text: #2f7c3a;
   --amber: #d97706;
-  --amber-soft: #fef6e7;
-  --amber-text: #b45309;
+  --amber-soft: #fffbeb;
+  --amber-text: #92400e;
   --red: #dc2626;
-  --red-soft: #fdeeee;
-  --red-text: #b91c1c;
-  --gray: #9ca3af;
-  --gray-soft: #f1f3f5;
-  --gray-text: #4b5563;
+  --red-soft: #fef2f2;
+  --red-text: #991b1b;
+  --gray: #6b756e;
+  --gray-soft: #f3efe6;
+  --gray-text: #46514a;
 
   /* Latency segments */
-  --seg-1: #0f766e;
-  --seg-2: #60a5fa;
-  --seg-3: #cbd5e1;
+  --seg-1: #1f4d2b;
+  --seg-2: #6fbf73;
+  --seg-3: #d9d2c4;
 
-  /* Sidebar (always dark graphite) */
-  --side-bg: #111827;
-  --side-text: #d1d5db;
-  --side-muted: #8b93a3;
-  --side-hover: rgba(255, 255, 255, 0.05);
-  --side-active: rgba(255, 255, 255, 0.08);
-  --side-border: rgba(255, 255, 255, 0.07);
+  /* Sidebar (VoicePilot dark green) */
+  --side-bg: #1f4d2b;
+  --side-text: #d7e4da;
+  --side-muted: rgba(215, 228, 218, 0.62);
+  --side-hover: rgba(255, 255, 255, 0.07);
+  --side-active: rgba(255, 255, 255, 0.13);
+  --side-border: rgba(255, 255, 255, 0.1);
 
   /* Effects */
-  --shadow-xs: 0 1px 2px rgba(17, 24, 39, 0.04);
-  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.05), 0 1px 1px rgba(17, 24, 39, 0.02);
-  --shadow: 0 4px 12px -4px rgba(17, 24, 39, 0.1);
-  --shadow-lg: 0 20px 40px -12px rgba(17, 24, 39, 0.25);
-  --overlay: rgba(17, 24, 39, 0.45);
+  --shadow-xs: 0 1px 2px rgba(16, 24, 20, 0.04);
+  --shadow-sm: 0 1px 2px rgba(16, 24, 20, 0.05);
+  --shadow: 0 4px 12px -4px rgba(16, 24, 20, 0.1);
+  --shadow-lg: 0 24px 48px -20px rgba(16, 24, 20, 0.28);
+  --overlay: rgba(27, 35, 28, 0.45);
 
   /* Shape & layout */
-  --radius-lg: 12px;
   --radius: 10px;
-  --radius-sm: 8px;
   --sidebar-open: 248px;
   --sidebar-rail: 68px;
   --sidebar-w: var(--sidebar-open);
-  --topbar-h: 56px;
+  --topbar-h: 64px;
   --gap: 20px;
 
-  --font: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Tamil', sans-serif;
-  --mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font: 'DM Sans', 'Noto Sans Tamil', 'Noto Sans Telugu', 'Noto Sans Devanagari', ui-sans-serif, system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
-  /* Chart series, one hue per provider in fixed order (colour-blind checked). */
-  --series-1: #14948a;
+  /* Chart series, one hue per provider in fixed order. */
+  --series-1: #2f7c3a;
   --series-2: #3874d8;
   --series-3: #d4587c;
   --series-4: #b5852a;
@@ -82,127 +83,41 @@
   color-scheme: light;
 }
 
-/* Dark theme: follows the OS unless the user picked a theme. Same values in both blocks. */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --bg: #0b0f14;
-    --surface: #121821;
-    --surface-2: #161d27;
-    --surface-3: #1c2430;
-    --border: #232c39;
-    --border-strong: #313b4a;
-    --text: #e8ebef;
-    --text-2: #c2c8d1;
-    --muted: #8d96a4;
-    --faint: #5d6675;
-    --brand: #14b8a6;
-    --brand-hover: #2dd4bf;
-    --brand-soft: rgba(20, 184, 166, 0.13);
-    --brand-text: #5eead4;
-    --brand-fg: #04201d;
-    --ring: rgba(20, 184, 166, 0.3);
-    --blue-soft: rgba(37, 99, 235, 0.16);
-    --blue-text: #93b4ff;
-    --green-soft: rgba(22, 163, 74, 0.16);
-    --green-text: #6ee79a;
-    --amber-soft: rgba(217, 119, 6, 0.16);
-    --amber-text: #fbbf5c;
-    --red-soft: rgba(220, 38, 38, 0.16);
-    --red-text: #fca5a5;
-    --gray-soft: rgba(156, 163, 175, 0.12);
-    --gray-text: #c2c8d1;
-    --seg-1: #14b8a6;
-    --seg-2: #60a5fa;
-    --seg-3: #475569;
-    --side-bg: #0a0e13;
-    --shadow-xs: none;
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.55);
-    --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.7);
-    --overlay: rgba(0, 0, 0, 0.6);
-    --series-1: #1fa596;
-    --series-2: #4a84e6;
-    --series-3: #d65a80;
-    --series-4: #b48530;
-    --series-5: #7385d6;
-    --series-6: #ae4200;
-    color-scheme: dark;
-  }
-}
-
-:root[data-theme='dark'] {
-  --bg: #0b0f14;
-  --surface: #121821;
-  --surface-2: #161d27;
-  --surface-3: #1c2430;
-  --border: #232c39;
-  --border-strong: #313b4a;
-  --text: #e8ebef;
-  --text-2: #c2c8d1;
-  --muted: #8d96a4;
-  --faint: #5d6675;
-  --brand: #14b8a6;
-  --brand-hover: #2dd4bf;
-  --brand-soft: rgba(20, 184, 166, 0.13);
-  --brand-text: #5eead4;
-  --brand-fg: #04201d;
-  --ring: rgba(20, 184, 166, 0.3);
-  --blue-soft: rgba(37, 99, 235, 0.16);
-  --blue-text: #93b4ff;
-  --green-soft: rgba(22, 163, 74, 0.16);
-  --green-text: #6ee79a;
-  --amber-soft: rgba(217, 119, 6, 0.16);
-  --amber-text: #fbbf5c;
-  --red-soft: rgba(220, 38, 38, 0.16);
-  --red-text: #fca5a5;
-  --gray-soft: rgba(156, 163, 175, 0.12);
-  --gray-text: #c2c8d1;
-  --seg-1: #14b8a6;
-  --seg-2: #60a5fa;
-  --seg-3: #475569;
-  --side-bg: #0a0e13;
-  --shadow-xs: none;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.55);
-  --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.7);
-  --overlay: rgba(0, 0, 0, 0.6);
-  --series-1: #1fa596;
-  --series-2: #4a84e6;
-  --series-3: #d65a80;
-  --series-4: #b48530;
-  --series-5: #7385d6;
-  --series-6: #ae4200;
-  color-scheme: dark;
-}
-
-/* Tone classes set --tone / --tone-soft / --tone-text for whatever uses them. */
+/* Tone classes set --tone / --tone-soft / --tone-text / --tone-border for whatever uses them
+   (VoicePilot status tones: ok, info, warn, fail, off). */
 .tone-brand {
   --tone: var(--brand);
-  --tone-soft: var(--brand-soft);
+  --tone-soft: var(--brand-soft-2);
   --tone-text: var(--brand-text);
+  --tone-border: var(--tone-ok-border);
 }
 .tone-blue {
   --tone: var(--blue);
   --tone-soft: var(--blue-soft);
   --tone-text: var(--blue-text);
+  --tone-border: var(--tone-info-border);
 }
 .tone-green {
   --tone: var(--green);
   --tone-soft: var(--green-soft);
   --tone-text: var(--green-text);
+  --tone-border: var(--tone-ok-border);
 }
 .tone-amber {
   --tone: var(--amber);
   --tone-soft: var(--amber-soft);
   --tone-text: var(--amber-text);
+  --tone-border: var(--tone-warn-border);
 }
 .tone-red {
   --tone: var(--red);
   --tone-soft: var(--red-soft);
   --tone-text: var(--red-text);
+  --tone-border: var(--tone-fail-border);
 }
 .tone-gray {
   --tone: var(--gray);
   --tone-soft: var(--gray-soft);
   --tone-text: var(--gray-text);
+  --tone-border: var(--line);
 }

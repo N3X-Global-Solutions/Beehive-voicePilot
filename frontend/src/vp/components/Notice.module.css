@@ -1,0 +1,27 @@
+/* Inline notice (partner frames `.nt`: 007 credits line, short credits, failure, invite warning). */
+.notice {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line-soft);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+}
+.notice > svg {
+  flex: none;
+  margin-top: 1px;
+}
+.body {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+.body a {
+  font-weight: 700;
+  color: inherit;
+}
+.info { background: var(--surface-3); border-color: var(--line-soft); color: var(--ink-body); }
+.warn { background: var(--tone-warn-bg); border-color: var(--tone-warn-border); color: var(--tone-warn-fg); }
+.fail { background: var(--tone-fail-bg); border-color: var(--tone-fail-border); color: var(--danger-toast); }
+.ok { background: var(--tone-ok-bg); border-color: var(--tone-ok-border); color: var(--brand); }

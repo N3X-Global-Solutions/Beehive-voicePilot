@@ -1,0 +1,137 @@
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  min-height: var(--control-h);
+  min-width: var(--tap);
+  padding: 0 18px;
+  border-radius: var(--radius-md);
+  border: var(--border-w) solid transparent;
+  font: 700 var(--fs-14) / 1.2 var(--font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 0.12s ease;
+}
+.btn:hover {
+  text-decoration: none;
+}
+.btn:disabled {
+  cursor: not-allowed;
+}
+.btn[aria-busy='true'] {
+  cursor: progress;
+}
+.full {
+  width: 100%;
+}
+
+.primary {
+  background: var(--brand);
+  color: #fff;
+  padding: 0 20px;
+}
+.primary.withArrow {
+  padding: 0 8px 0 20px;
+}
+.primary:hover:not(:disabled),
+.primary:focus-visible {
+  background: var(--brand-hover);
+  color: #fff;
+}
+
+.secondary {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-input);
+}
+.secondary:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.ghost {
+  background: transparent;
+  color: var(--brand);
+  padding: 0 12px;
+}
+.ghost:hover:not(:disabled) {
+  background: var(--brand-soft-2);
+}
+
+.danger {
+  background: var(--danger);
+  color: #fff;
+}
+.danger:hover:not(:disabled),
+.danger:focus-visible {
+  background: var(--danger-hover);
+}
+
+.dangerSecondary {
+  background: var(--surface);
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.dangerSecondary:hover:not(:disabled) {
+  background: var(--danger-fill);
+  color: var(--danger-hover);
+}
+
+/* Table-row size (frames: .btn-sm 36px inside tables only) */
+.sm {
+  min-height: var(--control-h-sm);
+  padding: 0 14px;
+  font-size: var(--fs-13);
+}
+
+/* Stacked labels: both occupy the same grid cell so width never changes */
+.labels {
+  display: inline-grid;
+}
+.labels > span {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+}
+.hidden {
+  visibility: hidden;
+}
+
+.chip {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: var(--brand-soft);
+  color: var(--brand);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.spin {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  box-sizing: border-box;
+  display: inline-block;
+  animation: vp-spin 0.9s linear infinite;
+}
+.spinDark {
+  border-color: var(--line);
+  border-top-color: var(--brand);
+}
+
+/* Touch widths (<1024, 183): every tap target is ≥ 44 px. `sm` keeps its 36 px look on desktop only. */
+@media (max-width: 1023px) {
+  .sm {
+    min-height: var(--tap);
+  }
+}

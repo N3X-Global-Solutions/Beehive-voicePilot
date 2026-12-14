@@ -1,0 +1,102 @@
+.viewport {
+  position: fixed;
+  right: var(--space-13);
+  bottom: var(--space-13);
+  z-index: var(--z-toast);
+  pointer-events: none;
+}
+.region:empty {
+  display: none;
+}
+.toast {
+  pointer-events: auto;
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  background: var(--brand);
+  color: #fff;
+  border-radius: var(--radius-card);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-7);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  font-size: var(--fs-14);
+  line-height: 1.45;
+  box-shadow: var(--shadow-toast);
+}
+.error {
+  background: var(--danger-toast);
+}
+.icon {
+  flex: none;
+  color: var(--brand-soft);
+  display: inline-flex;
+}
+.error .icon {
+  color: #fecaca;
+}
+.text {
+  flex: 1 1 0%;
+  min-width: 0;
+  padding: var(--space-1) 0;
+}
+.action {
+  color: var(--brand-soft);
+  font: 700 var(--fs-14) var(--font-ui);
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0 var(--space-2);
+  min-height: var(--tap);
+  white-space: nowrap;
+  flex: none;
+}
+.error .action {
+  color: #fecaca;
+}
+.ring {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+  border: 2.5px solid rgba(211, 239, 201, 0.35);
+  border-top-color: var(--brand-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 var(--fs-11) var(--font-ui);
+  color: var(--brand-soft);
+  box-sizing: border-box;
+}
+.close {
+  width: var(--tap);
+  height: var(--tap);
+  flex: none;
+  border: none;
+  background: transparent;
+  border-radius: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  color: #fff;
+}
+.close:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* Phone: bottom-centre (178/183) */
+@media (max-width: 767px) {
+  .viewport {
+    right: 16px;
+    left: 16px;
+    bottom: 16px;
+    display: flex;
+    justify-content: center;
+  }
+  .toast {
+    width: 100%;
+  }
+}

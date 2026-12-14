@@ -1,0 +1,50 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--badge-h);
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  font: 600 var(--fs-12) / 1.25 var(--font-ui);
+  white-space: nowrap;
+  box-sizing: border-box;
+  vertical-align: middle;
+}
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+  display: inline-block;
+  flex: none;
+}
+/* Derived chip (184): dashed, 6px radius, no dot */
+.derived {
+  border-radius: var(--radius-xs);
+  border-style: dashed;
+  padding: 0 8px;
+}
+/* Neutral tag (e.g. "Test") */
+.tag {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.ok { background: var(--tone-ok-bg); color: var(--tone-ok-fg); border-color: var(--tone-ok-border); }
+.ok .dot { background: var(--tone-ok-dot); }
+.info { background: var(--tone-info-bg); color: var(--tone-info-fg); border-color: var(--tone-info-border); }
+.info .dot { background: var(--tone-info-dot); }
+.warn { background: var(--tone-warn-bg); color: var(--tone-warn-fg); border-color: var(--tone-warn-border); }
+.warn .dot { background: var(--tone-warn-dot); }
+.fail { background: var(--tone-fail-bg); color: var(--tone-fail-fg); border-color: var(--tone-fail-border); }
+.fail .dot { background: var(--tone-fail-dot); }
+.off { background: var(--tone-off-bg); color: var(--tone-off-fg); border-color: var(--tone-off-border); }
+.off .dot { background: var(--tone-off-dot); }
+.done { background: var(--tone-done-bg); color: var(--tone-done-fg); border-color: var(--tone-done-border); }
+.done .dot { background: var(--tone-done-dot); }
+.hot { background: var(--tone-hot-bg); color: var(--tone-hot-fg); border-color: var(--tone-hot-border); }
+.hot .dot { background: var(--tone-hot-dot); }
+.warm { background: var(--tone-warm-bg); color: var(--tone-warm-fg); border-color: var(--tone-warm-border); }
+.warm .dot { background: var(--tone-warm-dot); }
+.cold { background: var(--tone-cold-bg); color: var(--tone-cold-fg); border-color: var(--tone-cold-border); }
+.cold .dot { background: var(--tone-cold-dot); }

@@ -1,6 +1,7 @@
 """The agent definition we own. One row per client agent; no Sarvam-side agent exists."""
 
-from typing import Literal
+import json
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -48,6 +49,23 @@ class AgentConfig(BaseModel):
     important_words: list[str] = Field(default_factory=list, max_length=50)
     # Details the after-call analysis captures from each answered call (besides summary and outcome).
     capture_fields: list[CaptureField] = Field(default_factory=list, max_length=15)
+    # What the Create agent wizard collected (direction, jobs, business details, hours, offers, FAQs…),
+    # so the wizard can be reopened and the UI can summarise the agent. profile["status"] is "draft"
+    # while the wizard is unfinished and "live" once it went live; agents made before the wizard have {}.
+    # The instructions above are what the agent actually follows: the wizard writes them from this.
+    profile: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("profile")
+    @classmethod
+    def _small_profile(cls, profile: dict[str, Any]) -> dict[str, Any]:
+        if len(json.dumps(profile, default=str)) > 64_000:
+            raise ValueError("The agent's details are too long")
+        if profile.get("status") not in (None, "draft", "live"):
+            raise ValueError("Unknown agent status")
+        return profile
+
+    def is_draft(self) -> bool:
+        return self.profile.get("status") == "draft"
 
     @field_validator("capture_fields", mode="before")
     @classmethod

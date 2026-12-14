@@ -21,9 +21,10 @@ function niceStep(max: number) {
 /** Calls per day, stacked by client, with a legend and a per-day tooltip. */
 export function CallsByClientChart({ calls, agents, clients, days }: { calls: CallSession[]; agents: Map<string, AgentRef>; clients: Client[]; days: number }) {
   const [hover, setHover] = useState<number | null>(null)
+  // Fixed when the page opens, like the overview's own 14-day window.
+  const [now] = useState(() => new Date())
 
   const { series, buckets, top } = useMemo(() => {
-    const now = new Date()
     const buckets = Array.from({ length: days }, (_, i) => {
       const d = new Date(now)
       d.setHours(0, 0, 0, 0)
@@ -56,7 +57,7 @@ export function CallsByClientChart({ calls, agents, clients, days }: { calls: Ca
     }
     const step = niceStep(Math.max(0, ...buckets.map((b) => b.total)))
     return { series, buckets, top: step * 4 }
-  }, [calls, agents, clients, days])
+  }, [calls, agents, clients, days, now])
 
   const total = buckets.reduce((s, b) => s + b.total, 0)
   const ticks = [4, 3, 2, 1, 0].map((i) => (top / 4) * i)

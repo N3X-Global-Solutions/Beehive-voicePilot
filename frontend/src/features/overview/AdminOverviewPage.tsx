@@ -12,10 +12,22 @@ import { LINE_STATUS } from '@/lib/phoneLines'
 import { providerName } from '@/lib/providers'
 import { CallsByClientChart } from './CallsByClientChart'
 import { Hero } from './Hero'
+import { Tile, TileRow } from './Tiles'
+import ov from './overview.module.css'
 
 const DAYS = 14
 
 type Kpi = { label: string; value: string; unit?: string; sub: string; icon: IconName; status?: Tone }
+
+// The KPI status dot, in the VoicePilot status colours.
+const TONE_DOT: Record<Tone, string> = {
+  green: 'var(--tone-ok-dot)',
+  amber: 'var(--tone-warn-dot)',
+  red: 'var(--tone-fail-dot)',
+  blue: 'var(--tone-info-dot)',
+  gray: 'var(--tone-off-dot)',
+  brand: 'var(--link)',
+}
 
 type Attention = { key: string; tone: Tone; icon: IconName; title: string; detail: string; action?: { label: string; run: () => void } }
 
@@ -43,12 +55,13 @@ export function AdminOverviewPage({
       .catch(() => {})
   }, [])
 
-  const since = useMemo(() => {
+  // Start of the window, fixed when the page opens.
+  const [since] = useState(() => {
     const d = new Date()
     d.setHours(0, 0, 0, 0)
     d.setDate(d.getDate() - (DAYS - 1))
     return d
-  }, [])
+  })
 
   const perClient = useMemo(() => {
     const map = new Map<string, { calls: number; last: CallSession | null }>()
@@ -204,24 +217,19 @@ export function AdminOverviewPage({
     <>
       {head}
 
-      <div className="kpis">
+      <TileRow count={5} className={ov.adminTiles}>
         {kpis.map((k) => (
-          <div key={k.label} className="kpi">
-            <div className="kpi-top">
-              <span className="kpi-label row" style={{ gap: 7 }}>
-                {k.label}
-                {k.status && <Dot tone={k.status} />}
-              </span>
-              <IconChip icon={k.icon} size="sm" />
-            </div>
-            <div className="kpi-value">
-              {k.value}
-              {k.unit && <small>{k.unit}</small>}
-            </div>
-            <div className="kpi-sub">{k.sub}</div>
-          </div>
+          <Tile
+            key={k.label}
+            icon={<Icon name={k.icon} size={14} />}
+            label={k.label}
+            value={k.value}
+            unit={k.unit}
+            status={k.status ? TONE_DOT[k.status] : undefined}
+            sub={k.sub}
+          />
         ))}
-      </div>
+      </TileRow>
 
       <div className="row-2-1">
         <div className="card">

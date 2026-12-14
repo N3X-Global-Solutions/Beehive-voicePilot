@@ -1,0 +1,45 @@
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line-modal);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: var(--card-pad);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.flush {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+.flush .head {
+  padding: var(--space-8) var(--space-10);
+  border-bottom: 1px solid var(--line-soft);
+}
+.title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--fs-19);
+  font-weight: 800;
+  letter-spacing: var(--tracking-heading);
+  color: var(--ink);
+}
+.desc {
+  margin: 4px 0 0;
+  font-size: var(--fs-14);
+  color: var(--ink-3);
+  line-height: 1.55;
+}
+.actions {
+  display: flex;
+  gap: var(--space-4);
+  flex: none;
+}

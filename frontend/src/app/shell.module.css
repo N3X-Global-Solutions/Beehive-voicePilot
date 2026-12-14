@@ -1,0 +1,1024 @@
+/*
+ * App shell, from the frames' `aside[data-shell=v2]` and `[data-topbar=v2]`
+ * (AOB-6-Overview-p6) and 101/171/172/173. Responsive per 183:
+ * desktop ≥1024 full sidebar · tablet 768–1023 icons with labels on hover ·
+ * phone <768 menu button top-left, minutes widget inside the menu.
+ */
+.root {
+  --strip-h: 0px;
+  --sb-ink: #c9dacd;
+  --sb-ink-2: #c3d6c7;
+  --sb-label: #b8c9bc;
+  min-height: 100vh;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+}
+.root[data-support='true'] {
+  --strip-h: 40px;
+}
+
+/* ---------- Skip link (WCAG 2.4.1): hidden until focused ---------- */
+.skip {
+  position: fixed;
+  top: var(--space-3);
+  left: var(--space-3);
+  z-index: var(--z-tooltip);
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-7);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--brand);
+  font-weight: 700;
+  box-shadow: var(--shadow-modal);
+  transform: translateY(-200%);
+}
+.skip:focus,
+.skip:focus-visible {
+  transform: none;
+}
+
+/* ---------- Support-session strip (guide §9) ---------- */
+/* TODO(design): no business-view frame draws the strip; styling is a placeholder. */
+.strip {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-strip);
+  min-height: var(--strip-h);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-14);
+  background: var(--ink);
+  color: #ffffff;
+  font-size: var(--fs-13);
+  text-align: center;
+}
+.strip a {
+  color: var(--brand-soft);
+  font-weight: 700;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.frame {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+/* ---------- Sidebar ---------- */
+.sidebar {
+  flex: none;
+  width: 248px;
+  position: sticky;
+  top: var(--strip-h);
+  height: calc(100vh - var(--strip-h));
+  overflow-y: auto;
+  background: var(--brand);
+  padding: var(--space-11) var(--space-7);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-11);
+}
+.sidebarInner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-11);
+  flex: 1;
+  min-height: 100%;
+}
+.brandRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: 0 var(--space-2);
+}
+.brandMark {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-lg);
+  background: var(--brand-soft);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.brandText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.brandName {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: var(--fs-17);
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+.brandBiz {
+  font-size: var(--fs-12);
+  color: var(--sb-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.createAgent {
+  width: 100%;
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--brand-soft);
+  color: var(--ink);
+  font: 700 var(--fs-14) var(--font-ui);
+  text-decoration: none;
+  position: relative;
+}
+.createAgent:hover {
+  background: var(--brand-soft-hover);
+  text-decoration: none;
+}
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.navHeading {
+  font: 600 var(--fs-11) var(--font-ui);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--sb-label);
+  padding: var(--space-1) var(--space-6) var(--space-2);
+}
+.navHeading + .navItem {
+  margin-top: 0;
+}
+.navHeadingAccount {
+  padding-top: var(--space-7);
+}
+.navItem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: var(--tap);
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-lg);
+  font-size: var(--fs-14);
+  text-decoration: none;
+  white-space: nowrap;
+  color: var(--sb-ink);
+  font-weight: 500;
+}
+.navItem:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  text-decoration: none;
+}
+.navItem[aria-current='page'] {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-weight: 700;
+}
+.navIcon {
+  flex: none;
+  display: inline-flex;
+}
+.navCount {
+  margin-left: auto;
+  font: 700 var(--fs-11) var(--font-ui);
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+  border-radius: var(--radius-pill);
+  padding: 2px var(--space-3);
+}
+
+/* ---------- Minutes widget (101) ---------- */
+.widget {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.06);
+}
+.widgetHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--fs-12);
+  color: var(--sb-ink-2);
+}
+.widgetState {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 700;
+}
+.widgetDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.st-ok {
+  color: #bbf7d0;
+}
+.st-ok .widgetDot {
+  background: #4ade80;
+}
+.st-low {
+  color: #fde68a;
+}
+.st-low .widgetDot {
+  background: #fbbf24;
+}
+.st-out {
+  color: #fecaca;
+}
+.st-out .widgetDot {
+  background: #f87171;
+}
+.widgetBalance {
+  font-family: var(--font-heading);
+  font-size: var(--fs-20);
+  font-weight: 800;
+  color: #ffffff;
+}
+.widgetSub {
+  font-size: var(--fs-12);
+  color: var(--sb-ink-2);
+  line-height: 1.4;
+}
+.widgetButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-h-sm);
+  border-radius: 9px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  text-decoration: none;
+}
+.widgetButton:hover {
+  background: var(--brand-soft-hover);
+  text-decoration: none;
+}
+.widgetAction {
+  font-size: var(--fs-12);
+  font-weight: 700;
+  color: var(--brand-soft);
+  text-decoration: none;
+  align-self: flex-start;
+}
+.widgetAction:hover {
+  text-decoration: underline;
+}
+.widgetPayments {
+  font-size: var(--fs-12);
+  color: var(--sb-ink-2);
+  text-decoration: underline;
+  align-self: flex-start;
+}
+.widgetPayments:hover {
+  color: #ffffff;
+}
+.widgetAsk {
+  font-size: var(--fs-12);
+  color: #fde68a;
+  font-weight: 700;
+}
+.widgetRetry {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 0;
+  font: 700 var(--fs-12) var(--font-ui);
+  color: var(--brand-soft);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.widgetSkeleton {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* ---------- Main column ---------- */
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.topbar {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-6);
+  padding: 0 var(--space-14);
+  font-size: var(--fs-13);
+  color: var(--ink-2);
+  position: relative;
+}
+.menuButton {
+  display: none;
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: var(--border-w) solid var(--line);
+  color: var(--ink);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  margin-right: auto;
+}
+.bell {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: var(--border-w) solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+  cursor: pointer;
+  padding: 0;
+}
+.bell:hover {
+  background: var(--surface-2);
+}
+.bellDot {
+  position: absolute;
+  top: 8px;
+  right: 9px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger-dot);
+  border: 2px solid #ffffff;
+  box-sizing: content-box;
+}
+.account {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  background: none;
+  border: none;
+  padding: 0;
+  min-height: var(--tap);
+  color: var(--ink);
+  font: 600 var(--fs-14) var(--font-ui);
+  cursor: pointer;
+}
+.avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: var(--brand);
+  color: var(--brand-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 var(--fs-12) var(--font-ui);
+  flex: none;
+}
+.content {
+  width: 100%;
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: var(--space-7) var(--space-14) 64px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  flex: 1;
+}
+.content:focus {
+  outline: none;
+}
+
+/* ---------- Banners (101) ---------- */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-5) var(--space-7);
+  border-radius: var(--radius-lg);
+  font-size: var(--fs-14);
+  border: 1px solid;
+}
+.bannerText {
+  flex: 1;
+}
+.bannerLink {
+  font-weight: 700;
+  color: inherit;
+  white-space: nowrap;
+}
+.bannerDismiss {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 var(--space-1);
+  min-width: 32px;
+  min-height: 32px;
+}
+.bannerOut {
+  background: var(--tone-fail-bg);
+  border-color: var(--tone-fail-border);
+  color: var(--tone-fail-fg);
+}
+.bannerChecking {
+  background: var(--tone-info-bg);
+  border-color: var(--tone-info-border);
+  color: #1e3a8a;
+}
+.bannerLow {
+  background: var(--tone-warn-bg);
+  border-color: var(--tone-warn-border);
+  color: var(--tone-warn-fg);
+}
+
+/* ---------- Pop-over panes (171/172 bell, 173 account menu) ---------- */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-pane) - 1);
+  background: rgba(27, 35, 28, 0.06);
+}
+.pane {
+  position: absolute;
+  top: 60px;
+  right: var(--space-14);
+  z-index: var(--z-pane);
+  background: var(--surface);
+  border: 1px solid var(--line-modal);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+.bellPane {
+  width: 380px;
+  max-height: calc(100vh - 80px - var(--strip-h));
+}
+.paneHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-3) var(--space-5) var(--space-8);
+  flex: none;
+}
+.paneTitleRow {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+}
+.paneTitle {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--fs-19);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.muted {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.textButton {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font: 700 var(--fs-13) var(--font-ui);
+  color: var(--link);
+  padding: var(--space-3) var(--space-1);
+  min-height: var(--tap);
+}
+.textButton:hover {
+  text-decoration: underline;
+}
+.x {
+  width: var(--tap);
+  height: var(--tap);
+  flex: none;
+  border: none;
+  background: transparent;
+  border-radius: 22px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+}
+.x:hover {
+  background: var(--surface-2);
+}
+.paneBody {
+  overflow-y: auto;
+  min-height: 0;
+}
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.groupLabel {
+  padding: var(--space-5) var(--space-8) var(--space-2);
+  font: 600 var(--fs-11) var(--font-ui);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+  border-top: 1px solid var(--line-faint);
+}
+.item {
+  display: flex;
+  gap: var(--space-5);
+  align-items: flex-start;
+  width: 100%;
+  padding: var(--space-5) var(--space-8);
+  text-decoration: none;
+  color: var(--ink);
+  background: var(--surface);
+  border: none;
+  border-top: 1px solid var(--line-faint);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.item:hover {
+  background: var(--surface-3);
+  text-decoration: none;
+}
+.itemUnread {
+  background: #f4faf1;
+}
+.itemUnread:hover {
+  background: var(--brand-soft-3);
+}
+.itemIcon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.tone-hot {
+  background: var(--danger-fill-2);
+  color: var(--danger);
+}
+.tone-warn {
+  background: #fef3c7;
+  color: var(--tone-warn-fg);
+}
+.tone-info {
+  background: #dbeafe;
+  color: var(--tone-info-fg);
+}
+.tone-ok {
+  background: var(--brand-chip);
+  color: var(--brand);
+}
+.tone-money {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.tone-off {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.itemBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.itemText {
+  font-size: var(--fs-14);
+  line-height: 1.45;
+  font-weight: 400;
+}
+.itemUnread .itemText {
+  font-weight: 600;
+}
+.itemTime {
+  font-size: var(--fs-12);
+  color: var(--ink-3);
+}
+.unreadDot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--link);
+  margin-top: 6px;
+}
+.unreadSpacer {
+  flex: none;
+  width: 9px;
+}
+.paneFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-8) var(--space-6);
+  border-top: 1px solid var(--line-soft);
+  background: var(--surface-3);
+  flex: none;
+}
+.paneFootLink {
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--link);
+}
+.skRow {
+  display: flex;
+  gap: var(--space-5);
+  align-items: flex-start;
+  padding: var(--space-6) var(--space-8);
+  border-top: 1px solid var(--line-faint);
+}
+.skCol {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-4);
+  padding: 40px var(--space-14) 44px;
+  border-top: 1px solid var(--line-faint);
+}
+.stateIcon {
+  width: 52px;
+  height: 52px;
+  border-radius: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.stateIconOk {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.stateIconErr {
+  background: var(--danger-fill-2);
+  color: var(--danger);
+}
+.stateTitle {
+  font-size: var(--fs-16);
+}
+.stateText {
+  max-width: 260px;
+  line-height: 1.5;
+}
+.ref {
+  font: 500 var(--fs-12) var(--font-mono);
+  color: var(--ink-3);
+}
+
+/* Account menu (173) */
+.menuPane {
+  width: 300px;
+}
+.menuHead {
+  display: flex;
+  gap: var(--space-5);
+  align-items: center;
+  padding: var(--space-7) var(--space-8);
+  border-bottom: 1px solid var(--line-soft);
+}
+.menuAvatar {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-lg);
+}
+.menuWho {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.menuName {
+  font-size: 15px;
+  font-weight: 700;
+}
+.menuEmail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menuGroup {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2);
+}
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: var(--tap);
+  padding: var(--space-2) var(--space-5);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  text-decoration: none;
+  font: 600 var(--fs-14) var(--font-ui);
+  background: none;
+  border: none;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+.menuItem:hover,
+.menuItem:focus-visible {
+  background: var(--surface-2);
+  text-decoration: none;
+}
+.menuItemIcon {
+  flex: none;
+  color: var(--ink-2);
+  display: inline-flex;
+}
+.menuItemText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.menuItemSub {
+  font-size: var(--fs-12);
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.menuSeparator {
+  height: 1px;
+  background: var(--line-soft);
+}
+.menuDanger,
+.menuDanger .menuItemIcon {
+  color: var(--danger-hover);
+}
+
+/* ---------- Phone menu (183) ---------- */
+.phoneScrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drawer);
+  background: var(--scrim);
+}
+.phoneMenu {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(300px, 86vw);
+  z-index: calc(var(--z-drawer) + 1);
+  background: var(--brand);
+  padding: var(--space-9) var(--space-7) var(--space-11);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+.phoneClose {
+  align-self: flex-end;
+  color: #ffffff;
+  margin-bottom: var(--space-1);
+}
+.phoneClose:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* ---------- Placeholder pages (phase scaffolding) ---------- */
+.placeholder {
+  border: var(--border-w) dashed var(--line-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface-3);
+  padding: var(--space-11);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  color: var(--ink-3);
+}
+.placeholderTitle {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--fs-22);
+  font-weight: 800;
+  color: var(--ink-2);
+}
+.placeholderText {
+  margin: 0;
+  font-size: var(--fs-14);
+}
+.placeholderFrames {
+  margin: 0;
+  padding-left: var(--space-9);
+  font: 500 var(--fs-12) var(--font-mono);
+  line-height: 1.7;
+}
+
+/* ---------- Tablet: icons only, labels on hover ---------- */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .sidebar {
+    width: 76px;
+    padding: var(--space-11) var(--space-4);
+    overflow: visible;
+  }
+  .brandRow {
+    justify-content: center;
+    padding: 0;
+  }
+  .brandText,
+  .navHeading {
+    display: none;
+  }
+  .navHeadingAccount {
+    display: block;
+    height: 1px;
+    padding: 0;
+    margin: var(--space-4) var(--space-4);
+    background: rgba(255, 255, 255, 0.14);
+    font-size: 0;
+  }
+  .navItem,
+  .createAgent {
+    justify-content: center;
+    padding: 0;
+  }
+  .navLabel {
+    position: absolute;
+    left: calc(100% + 10px);
+    top: 50%;
+    transform: translateY(-50%);
+    background: var(--ink);
+    color: #ffffff;
+    font-size: var(--fs-13);
+    font-weight: 600;
+    padding: var(--space-1) var(--space-4);
+    border-radius: var(--radius-xs);
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    z-index: var(--z-tooltip);
+  }
+  .navItem:hover .navLabel,
+  .navItem:focus-visible .navLabel,
+  .createAgent:hover .navLabel,
+  .createAgent:focus-visible .navLabel {
+    opacity: 1;
+  }
+  .navCount {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    margin: 0;
+    padding: 1px 6px;
+  }
+  /* TODO(design): 183 doesn't say what the minutes widget does on tablet; balance only. */
+  .widget {
+    padding: var(--space-4) var(--space-1);
+    align-items: center;
+    text-align: center;
+  }
+  .widgetHead > span:first-child,
+  .widgetSub,
+  .widgetButton,
+  .widgetAction,
+  .widgetPayments,
+  .widgetAsk,
+  .widgetRetry {
+    display: none;
+  }
+  .widgetBalance {
+    font-size: var(--fs-13);
+  }
+  .topbar {
+    padding: 0 var(--space-11);
+  }
+  .content {
+    padding: var(--space-7) var(--space-11) 48px;
+  }
+  .pane {
+    right: var(--space-11);
+  }
+}
+
+/* ---------- Phone ---------- */
+@media (max-width: 767px) {
+  .sidebar {
+    display: none;
+  }
+  .menuButton {
+    display: inline-flex;
+  }
+  .topbar {
+    padding: 0 var(--space-7);
+  }
+  .bell {
+    width: var(--tap);
+    height: var(--tap);
+  }
+  .content {
+    padding: var(--space-3) var(--space-7) 48px;
+  }
+  .strip {
+    padding: var(--space-3) var(--space-7);
+  }
+  .root[data-support='true'] {
+    --strip-h: 56px;
+  }
+  /* 172: on a phone the bell panel is a full-screen sheet. */
+  .pane {
+    position: fixed;
+    inset: 0;
+    width: auto;
+    max-height: none;
+    border-radius: 0;
+    border: none;
+  }
+  .bellPane {
+    max-height: none;
+  }
+  .menuPane {
+    inset: auto 0 0 0;
+    border-radius: var(--radius-modal) var(--radius-modal) 0 0;
+  }
+  .banner {
+    flex-wrap: wrap;
+  }
+  .widgetButton {
+    min-height: var(--tap);
+  }
+  .widgetAction,
+  .widgetPayments {
+    min-height: var(--tap);
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+/* Touch widths (<1024): every tap target is at least 44 × 44 (183). Desktop keeps the frame sizes. */
+@media (max-width: 1023px) {
+  .bell {
+    width: var(--tap);
+    height: var(--tap);
+  }
+  .bannerDismiss {
+    min-width: var(--tap);
+    min-height: var(--tap);
+  }
+  .bannerLink {
+    min-height: var(--tap);
+    display: inline-flex;
+    align-items: center;
+  }
+  .strip a {
+    min-height: var(--tap);
+  }
+  .paneFootLink,
+  .widgetRetry {
+    min-height: var(--tap);
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+/* Touch screens: 44 px targets everywhere (183). */
+@media (pointer: coarse) {
+  .widgetButton,
+  .bell {
+    min-height: var(--tap);
+    min-width: var(--tap);
+  }
+}

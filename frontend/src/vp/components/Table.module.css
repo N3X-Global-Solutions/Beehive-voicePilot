@@ -1,0 +1,104 @@
+.wrap {
+  background: var(--surface);
+  border: 1px solid var(--line-modal);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.scroll {
+  /* Positioned so visually hidden text in cells (absolute .sr-only) stays inside the scroll box. */
+  position: relative;
+  overflow-x: auto;
+}
+.tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-14);
+}
+.tbl caption {
+  text-align: left;
+}
+.tbl th {
+  font: 600 var(--fs-12) var(--font-ui);
+  color: var(--ink-2);
+  text-align: left;
+  padding: var(--space-5) var(--space-7);
+  border-bottom: 1px solid var(--line-modal);
+  background: var(--surface-3);
+  white-space: nowrap;
+}
+.tbl td {
+  padding: var(--space-6) var(--space-7);
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: middle;
+  color: var(--ink);
+}
+.tbl tr:last-child td {
+  border-bottom: none;
+}
+.tbl th:first-child,
+.tbl td:first-child {
+  padding-left: var(--space-10);
+}
+.tbl th:last-child,
+.tbl td:last-child {
+  padding-right: var(--space-10);
+}
+.right {
+  text-align: right !important;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.clickable {
+  cursor: pointer;
+}
+.clickable:hover td {
+  background: var(--surface-3);
+}
+
+.cards {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-7);
+  border-bottom: 1px solid var(--line-soft);
+}
+.card:last-child {
+  border-bottom: none;
+}
+.cardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.cardTitle {
+  font-weight: 700;
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cardDetail {
+  font-size: var(--fs-13);
+  color: var(--ink-3);
+}
+.cardAction {
+  margin-top: var(--space-2);
+}
+
+/* Phone (<768): tables become cards (183). */
+@media (max-width: 767px) {
+  .scroll {
+    display: none;
+  }
+  .cards {
+    display: block;
+  }
+}

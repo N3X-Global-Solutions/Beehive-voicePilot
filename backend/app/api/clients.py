@@ -186,14 +186,41 @@ def update_agent(agent_id: str, body: AgentIn, who: Principal = Depends(principa
     if not who.is_admin:  # clients edit the agent, not which providers it runs on
         saved = AgentConfig.model_validate(agent.config)
         config.update({k: getattr(saved, k) for k in PROVIDER_FIELDS})
+    was_draft = AgentConfig.model_validate(agent.config).is_draft()
     agent.name = body.name
     agent.config = AgentConfig.model_validate(config).model_dump()
-    agent.version += 1
+    # The Create agent wizard autosaves a draft as you type: that isn't a new version. Going live is.
+    if not (was_draft and body.config.is_draft()):
+        agent.version += 1
     agent.updated_at = datetime.now(UTC)
     db.add(agent)
     db.commit()
     db.refresh(agent)
     return agent
+
+
+@router.delete("/api/agents/{agent_id}", status_code=204)
+def delete_draft_agent(agent_id: str, who: Principal = Depends(principal), db: Session = Depends(get_session)):
+    """Delete an agent that never went live (the Create agent wizard's "Delete draft"), with its
+    test calls. Live agents can't be deleted here: their calls are the client's history."""
+    agent = agent_or_404(db, agent_id, who)
+    if not AgentConfig.model_validate(agent.config).is_draft():
+        raise HTTPException(409, "Only a draft agent can be deleted.")
+    if db.exec(select(Campaign.id).where(Campaign.agent_id == agent_id)).first():
+        raise HTTPException(409, "A campaign uses this agent, so it can't be deleted.")
+    for line in db.exec(select(PhoneLine).where(PhoneLine.inbound_agent_id == agent_id)).all():
+        line.inbound_agent_id = ""
+        db.add(line)
+    for model in (KnowledgeDoc, CustomTool, OutgoingWebhook):
+        for row in db.exec(select(model).where(model.client_id == agent.client_id)).all():
+            if agent_id in (row.agent_ids or []):
+                row.agent_ids = [a for a in row.agent_ids if a != agent_id]
+                if not row.agent_ids:  # it was only for this agent: keep it, for every agent
+                    row.all_agents = True
+                db.add(row)
+    db.exec(delete(CallSession).where(CallSession.agent_id == agent_id))
+    db.delete(agent)
+    db.commit()
 
 
 @router.put("/api/agents/{agent_id}/inbound")

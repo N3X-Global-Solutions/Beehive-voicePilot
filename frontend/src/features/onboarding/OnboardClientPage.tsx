@@ -186,7 +186,7 @@ function Wizard({ clients, catalog, health, navigate, onCreated, onAgain }: Prop
             </div>
           </Field>
         )}
-        <div className="inline-alert wide" style={{ background: 'var(--brand-soft)', color: 'var(--brand-text)' }}>
+        <div className="inline-alert wide" style={{ background: 'var(--brand-soft-2)', color: 'var(--brand-text)' }}>
           <Icon name="shield" size={15} />
           <span style={{ flex: 1, minWidth: 0 }}>
             You'll see this password on the Clients page until the client changes it in their Settings. Reset it there any time; resetting signs them out.

@@ -25,7 +25,33 @@ export type AgentConfig = {
   end_of_speech_ms: number | null
   important_words: string[]
   capture_fields: CaptureField[] // details the after-call analysis captures
+  profile?: AgentProfile // what the Create agent wizard collected; {} for agents made before it
 }
+
+/** The Create agent wizard's answers, stored with the agent (config.profile). status "draft" = not live yet. */
+export type AgentProfile = Partial<{
+  status: 'draft' | 'live'
+  direction: 'inbound' | 'outbound'
+  jobs: string[]
+  custom_job: string
+  phone_line_id: string
+  description: string
+  address: string
+  hours: WorkingHours | null
+  offers: { name: string; price: string; details: string }[]
+  faqs: { question: string; answer: string }[]
+  note_down: string[]
+  extra_instructions: string
+  never: string
+  knowledge_ids: string[]
+  other_languages: string[]
+  visited_steps: number[]
+  went_live_at: string
+  tests: { count: number; last_at: string; last_seconds: number; last_lines: number }
+}>
+
+export type WeekdayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
+export type WorkingHours = Record<WeekdayKey, { open: boolean; opens: string; closes: string }>
 
 export type CaptureField = { name: string; description: string }
 
@@ -732,6 +758,10 @@ export const api = {
     request<Agent>(`/api/clients/${clientId}/agents`, { method: 'POST', body: JSON.stringify({ name, config }) }),
   updateAgent: (id: string, name: string, config: AgentConfig) =>
     request<Agent>(`/api/agents/${id}`, { method: 'PUT', body: JSON.stringify({ name, config }) }),
+  agent: (id: string) => request<Agent>(`/api/agents/${id}`),
+  deleteAgent: (id: string) => request<void>(`/api/agents/${id}`, { method: 'DELETE' }),
+  setLineAgent: (lineId: string, agentId: string) =>
+    request<PhoneLine>(`/api/phone-lines/${lineId}/inbound-agent`, { method: 'PUT', body: JSON.stringify({ agent_id: agentId }) }),
   setInbound: (id: string) => request<{ inbound_agent_id: string }>(`/api/agents/${id}/inbound`, { method: 'PUT' }),
   chat: (id: string, messages: Record<string, unknown>[]) =>
     request<{

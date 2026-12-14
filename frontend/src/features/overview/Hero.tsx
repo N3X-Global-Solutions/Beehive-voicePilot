@@ -1,22 +1,23 @@
 import type { ReactNode } from 'react'
+import { Wave } from './Wave'
+import s from './overview.module.css'
 
-const HERO_WAVE = [30, 56, 84, 60, 100, 72, 46, 90, 64, 36, 70, 48, 24]
-
-/** Greeting banner with an animated waveform, shared by the admin and client overviews. */
+/**
+ * The dark-green greeting card with the voice wave, shared by the client and admin overviews
+ * (VoicePilot Overview hero). `kicker` is the small line above the title (the date, or "Admin console").
+ * Action buttons: elements with the module's heroBtnSoft / heroBtnGhost classes, or the older
+ * `btn btn-white` / `btn btn-glass` buttons, which get the same two looks here.
+ */
 export function Hero({ kicker, title, children, actions }: { kicker?: ReactNode; title: ReactNode; children: ReactNode; actions: ReactNode }) {
   return (
-    <div className="hero">
-      <div>
-        {kicker && <span className="hero-kicker">{kicker}</span>}
-        <h1>{title}</h1>
-        <p>{children}</p>
-        <div className="actions">{actions}</div>
+    <section className={s.hero} aria-label="Today">
+      <div className={s.heroBody}>
+        {kicker && <span className={s.heroDate}>{kicker}</span>}
+        <h1 className={s.heroTitle}>{title}</h1>
+        <p className={s.heroText}>{children}</p>
+        <div className={s.heroActions}>{actions}</div>
       </div>
-      <div className="hero-art" aria-hidden="true">
-        {HERO_WAVE.map((h, i) => (
-          <span key={i} style={{ height: h, animationDelay: `${i * 0.11}s` }} />
-        ))}
-      </div>
-    </div>
+      <Wave />
+    </section>
   )
 }

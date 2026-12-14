@@ -75,11 +75,12 @@ CLIENT_ROUTES: list[tuple[set[str], re.Pattern[str]]] = [
     ({"GET"}, re.compile(rf"/api/clients/{_ID}")),
     ({"POST"}, re.compile(rf"/api/clients/{_ID}/agents")),
     ({"POST"}, re.compile(rf"/api/clients/{_ID}/phone-lines")),
-    ({"GET", "PUT"}, re.compile(rf"/api/agents/{_ID}")),
+    ({"GET", "PUT", "DELETE"}, re.compile(rf"/api/agents/{_ID}")),  # DELETE: drafts only (Create agent wizard)
     ({"POST"}, re.compile(rf"/api/agents/{_ID}/chat")),
     ({"POST", "PATCH"}, re.compile(rf"/api/agents/{_ID}/offer")),
     ({"POST"}, re.compile(rf"/api/agents/{_ID}/phone-call")),
     ({"PUT", "DELETE"}, re.compile(rf"/api/phone-lines/{_ID}")),
+    ({"PUT"}, re.compile(rf"/api/phone-lines/{_ID}/inbound-agent")),
     ({"POST"}, re.compile(rf"/api/phone-lines/{_ID}/check")),
     ({"GET"}, re.compile(r"/api/calls")),
     ({"GET"}, re.compile(rf"/api/calls/{_ID}")),

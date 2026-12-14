@@ -1,0 +1,853 @@
+/* Overview: the client dashboard and the shared hero. Ported from the VoicePilot app's
+   features/overview/overview.module.css (frames 033/039), trimmed to what this page draws. */
+
+.page {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  min-width: 0;
+  /* Leads card group colours. Not in tokens.css: only the Overview bars use them. */
+  --lead-not-reached: #8a94a6;
+  --lead-new: #7c3aed;
+  --chart-incoming: var(--link);
+  --chart-campaign: #a9dc9c;
+  /* The Campaign green is 1.57:1 on white; a 3.5:1 outline gives each segment a visible edge (WCAG 1.4.11). */
+  --chart-campaign-edge: #3f9a4a;
+}
+
+.h2 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--fs-19);
+  font-weight: 800;
+  letter-spacing: var(--tracking-heading);
+  color: var(--ink);
+}
+.muted {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.link,
+.open {
+  font: 700 var(--fs-13) var(--font-ui);
+  white-space: nowrap;
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.link:hover,
+.open:hover {
+  color: var(--brand);
+}
+.cardHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-5);
+}
+.cardHead p {
+  margin: 4px 0 0;
+  font-size: var(--fs-14);
+  color: var(--ink-3);
+  line-height: 1.55;
+}
+
+/* Rows that open something: plain anchors that look like the reference's router links. */
+.personRow,
+.campaignRow,
+.agentRow {
+  color: inherit;
+  text-decoration: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.personRow:hover,
+.campaignRow:hover,
+.agentRow:hover {
+  text-decoration: none;
+}
+.personRow:hover .rowTitle,
+.campaignRow:hover .rowTitle,
+.agentRow:hover .rowTitle {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.personRow:focus-visible,
+.campaignRow:focus-visible,
+.agentRow:focus-visible,
+.link:focus-visible,
+.open:focus-visible,
+.heroBtnSoft:focus-visible,
+.heroBtnGhost:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* ---------- Hero ---------- */
+.hero {
+  display: flex;
+  align-items: center;
+  gap: var(--space-11);
+  padding: 28px 30px;
+  border-radius: 22px;
+  color: #fff;
+  background: radial-gradient(520px 320px at 100% 0%, rgba(108, 192, 112, 0.3), rgba(108, 192, 112, 0) 70%), var(--brand);
+  min-width: 0;
+  /* The admin overview stacks blocks with margins; the client page spaces them with its flex gap. */
+  margin-bottom: var(--gap);
+}
+.page > .hero {
+  margin-bottom: 0;
+}
+.heroBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  flex: 1;
+  min-width: 0;
+}
+.heroDate {
+  font-size: var(--fs-13);
+  color: #c9dacd;
+  font-weight: 600;
+}
+.heroTitle {
+  margin: 0;
+  color: #fff;
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: var(--fs-34);
+  letter-spacing: var(--tracking-heading);
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+.heroTitle span {
+  color: var(--brand-soft);
+}
+.heroText {
+  margin: 0;
+  font-size: 15px;
+  color: #c9dacd;
+  line-height: 1.55;
+  max-width: 560px;
+}
+.heroActions {
+  display: flex;
+  gap: var(--space-4);
+  padding-top: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+/* `.btn-white` / `.btn-glass` are the older prototype buttons the admin overview still passes in. */
+.heroBtnSoft,
+.heroBtnGhost,
+.heroActions :global(.btn-white),
+.heroActions :global(.btn-glass) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  height: auto;
+  min-height: var(--control-h);
+  padding: 0 20px;
+  border-radius: var(--radius-md);
+  font: 700 var(--fs-14) var(--font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+}
+.heroBtnSoft,
+.heroActions :global(.btn-white) {
+  background: var(--brand-soft);
+  color: var(--ink);
+  border: var(--border-w) solid transparent;
+}
+.heroBtnSoft:hover,
+.heroActions :global(.btn-white):hover {
+  background: var(--brand-soft-hover);
+  color: var(--ink);
+  text-decoration: none;
+}
+.heroBtnGhost,
+.heroActions :global(.btn-glass) {
+  background: transparent;
+  color: #fff;
+  border: var(--border-w) solid rgba(255, 255, 255, 0.3);
+}
+.heroBtnGhost:hover,
+.heroActions :global(.btn-glass):hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  text-decoration: none;
+}
+.heroActions :global(.btn-white):focus-visible,
+.heroActions :global(.btn-glass):focus-visible {
+  outline: 3px solid rgba(211, 239, 201, 0.7);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+.wave {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 64px;
+  flex: none;
+}
+.wave i {
+  width: 3px;
+  border-radius: 2px;
+  background: rgba(211, 239, 201, 0.6);
+  transform-origin: center;
+  animation: overview-wave 1.8s ease-in-out infinite;
+}
+@keyframes overview-wave {
+  50% {
+    transform: scaleY(0.55);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wave i {
+    animation: none;
+  }
+}
+
+/* ---------- Tiles ---------- */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+.tiles {
+  /* The 1 px gaps show the background through: the dividers between tiles at every width. */
+  background: var(--line-soft);
+  border: 1px solid var(--line-modal);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+}
+.tiles5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.adminTiles {
+  margin-bottom: var(--gap);
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 18px 20px;
+  min-width: 0;
+  background: var(--surface);
+}
+.tileHead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.tileIcon {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.tileIcon svg {
+  width: 14px;
+  height: 14px;
+}
+.tileLabel {
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--ink-2);
+  line-height: 1.3;
+  padding-top: 5px;
+  min-width: 0;
+}
+.info {
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  border: var(--border-w) solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-2);
+  font: 700 10px var(--font-ui);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: help;
+  padding: 0;
+  flex: none;
+  margin-top: 4px;
+  position: relative;
+}
+/* 44 px touch target around the small "i". */
+.info::after {
+  content: '';
+  position: absolute;
+  inset: -13px;
+}
+.tileValue {
+  font-family: var(--font-heading);
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: var(--tracking-heading);
+  line-height: 1;
+  color: var(--ink);
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.tileValue small {
+  font-family: var(--font-ui);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ink-3);
+}
+.tileStatus {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  align-self: center;
+  margin-left: 4px;
+}
+.tileSub {
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.tileSub .link {
+  font-size: var(--fs-12);
+}
+
+/* ---------- Grids ---------- */
+.grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-9);
+  align-items: stretch;
+}
+.span2 {
+  grid-column: span 2;
+}
+.column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* ---------- Chart ---------- */
+.chartCard {
+  flex: 1;
+  gap: var(--space-7);
+}
+.chartMeta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font: 600 var(--fs-12) var(--font-ui);
+  background: var(--surface-2);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.legend {
+  display: flex;
+  gap: var(--space-6);
+  font-size: var(--fs-12);
+  color: var(--ink-2);
+}
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.swIncoming,
+.swCampaign {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--chart-incoming);
+}
+.swCampaign {
+  background: var(--chart-campaign);
+  box-shadow: inset 0 0 0 1.5px var(--chart-campaign-edge);
+}
+.plot {
+  padding-left: 30px;
+  min-height: 200px;
+  display: flex;
+  flex-direction: column;
+}
+.svg {
+  display: block;
+  overflow: visible;
+}
+.axisLine {
+  stroke: #c9d2ca;
+  stroke-width: 1;
+}
+.gridLine {
+  stroke: #e7e1d5;
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+.tick {
+  font: 400 var(--fs-11) var(--font-ui);
+  fill: var(--ink-3);
+}
+.barIncoming {
+  fill: var(--chart-incoming);
+}
+.barCampaign {
+  fill: var(--chart-campaign);
+  stroke: var(--chart-campaign-edge);
+  stroke-width: 1.5;
+  paint-order: stroke;
+}
+.value,
+.valueToday {
+  font: 700 var(--fs-11) var(--font-ui);
+  fill: var(--link);
+}
+.valueToday {
+  fill: var(--ink);
+}
+.xLabels {
+  display: flex;
+  padding-top: 8px;
+}
+.xLabels span {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+.xLabels .xToday {
+  color: var(--ink);
+  font-weight: 700;
+}
+.footnote {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--ink-3);
+}
+
+/* ---------- Leads card ---------- */
+.leadsCard {
+  gap: 14px;
+}
+.leadRows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.leadRow {
+  display: grid;
+  grid-template-columns: 112px 1fr 40px;
+  gap: var(--space-4);
+  align-items: center;
+  font-size: var(--fs-13);
+}
+.leadName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  white-space: nowrap;
+}
+.leadName i {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  flex: none;
+}
+.leadTrack {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.leadTrack i {
+  display: block;
+  height: 100%;
+}
+.leadCount {
+  text-align: right;
+  font-weight: 700;
+}
+.c-hot {
+  background: var(--tone-hot-dot);
+}
+.c-warm {
+  background: var(--tone-warm-dot);
+}
+.c-cold {
+  background: var(--tone-cold-dot);
+}
+.c-notReached {
+  background: var(--lead-not-reached);
+}
+.c-new {
+  background: var(--lead-new);
+}
+.eyebrow {
+  font: 600 var(--fs-11) var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  padding-top: 4px;
+}
+.personRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: 10px 0;
+  border-top: 1px solid var(--line-soft);
+}
+.avatarHot,
+.avatarWarm {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: var(--tone-hot-bg);
+  color: var(--tone-hot-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 var(--fs-12) var(--font-ui);
+  flex: none;
+}
+.avatarWarm {
+  background: var(--tone-warm-bg);
+  color: var(--tone-warm-fg);
+}
+.rowText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.rowTitle {
+  font-weight: 700;
+  font-size: var(--fs-14);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.rowSub {
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Campaigns card ---------- */
+.listCard {
+  gap: 6px;
+}
+.campaignRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 84px;
+  gap: var(--space-7);
+  align-items: center;
+  padding: 13px 0;
+}
+.campaignRow + .campaignRow {
+  border-top: 1px solid var(--line-soft);
+}
+.nameLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.progressTrack {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.progressTrack i {
+  display: block;
+  height: 100%;
+  background: var(--tone-ok-dot);
+}
+.progressPaused i {
+  background: var(--tone-warn-dot);
+}
+.progressDone i {
+  background: var(--tone-done-dot);
+}
+.hot {
+  text-align: right;
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--tone-hot-fg);
+  white-space: nowrap;
+}
+.hotNone {
+  color: var(--ink-3);
+  font-weight: 600;
+}
+.emptyBox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: 22px;
+  border-radius: var(--radius-card);
+  border: var(--border-w) dashed var(--line);
+  background: var(--surface-3);
+}
+.emptyBox h3 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 18px;
+  font-weight: 800;
+}
+.emptyBox p {
+  margin: 0;
+  font-size: var(--fs-14);
+  color: var(--ink-3);
+  line-height: 1.55;
+}
+.emptyIcon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-lg);
+  background: var(--brand-soft);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---------- Agents card ---------- */
+.agentRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: 12px 0;
+}
+.agentRow + .agentRow {
+  border-top: 1px solid var(--line-soft);
+}
+.agentIcon {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-md);
+  background: var(--brand);
+  color: var(--brand-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.agentIconDraft {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.pushDown {
+  margin-top: auto;
+}
+.agentsFoot {
+  margin-top: auto;
+  padding-top: var(--space-5);
+}
+
+/* ---------- Recent calls ---------- */
+.callsCard {
+  gap: 0;
+}
+/* The prototype's global table styles uppercase headers; the VoicePilot table doesn't. */
+.callsCard th {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.callsHead {
+  padding: 22px 22px 16px;
+}
+.callsEmpty {
+  padding: 0 22px 22px;
+}
+.callerSub,
+.callAgent {
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+.callCell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  white-space: normal;
+}
+.callText {
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.callMeta {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.dash {
+  color: var(--ink-3);
+}
+
+/* ---------- First run ---------- */
+.firstRun {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-9);
+}
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+  padding: 14px 0;
+}
+.step + .step {
+  border-top: 1px solid var(--line-soft);
+}
+.stepNum {
+  width: 30px;
+  height: 30px;
+  border-radius: 15px;
+  background: var(--brand-chip);
+  color: var(--link);
+  font: 700 var(--fs-13) var(--font-ui);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1023px) {
+  .tiles,
+  .tiles5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tile:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .grid3,
+  .firstRun {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .span2 {
+    grid-column: auto;
+  }
+  .wave {
+    display: none;
+  }
+}
+@media (max-width: 767px) {
+  .hero {
+    padding: 22px 20px;
+  }
+  .heroTitle {
+    font-size: 28px;
+  }
+  .heroActions > * {
+    flex: 1 1 auto;
+  }
+  .tiles,
+  .tiles5 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .campaignRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .campaignRow .progress {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .chartCard > div:first-child {
+    flex-direction: column;
+  }
+  .chartMeta {
+    align-items: flex-start;
+  }
+  /* Every other day label, so 14 labels fit. */
+  .xLabels span:nth-child(even):not(.xToday) {
+    visibility: hidden;
+  }
+  .plot {
+    padding-left: 24px;
+  }
+  .leadRow {
+    grid-template-columns: 104px 1fr 36px;
+  }
+  .callsHead {
+    padding: 18px 16px 12px;
+  }
+}
+
+/* Touch widths (<1024): every tap target ≥ 44 × 44. Desktop keeps the frame sizes. */
+@media (max-width: 1023px) {
+  /* The "i" stays an 18 px circle (drawn by ::before); the button itself is the 44 px target. */
+  .info {
+    width: var(--tap);
+    height: var(--tap);
+    margin: -9px -13px -13px -13px;
+    border: none;
+    background: transparent;
+    isolation: isolate;
+  }
+  .info::after {
+    content: none;
+  }
+  .info::before {
+    content: '';
+    position: absolute;
+    inset: 13px;
+    border-radius: 9px;
+    border: var(--border-w) solid var(--line-strong);
+    background: var(--surface);
+    z-index: -1;
+  }
+  .open,
+  .cardHead .link {
+    min-width: var(--tap);
+    min-height: var(--tap);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}

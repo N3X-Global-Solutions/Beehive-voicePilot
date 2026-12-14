@@ -1,0 +1,13 @@
+.bullets {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-size: var(--fs-14);
+  line-height: 1.5;
+  color: var(--ink-body);
+}
+.confirmBtn {
+  min-width: 160px;
+}

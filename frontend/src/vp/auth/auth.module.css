@@ -1,0 +1,283 @@
+/* Signed-out page frame, copied from VoicePilot's design package (packages/design/auth/auth.module.css):
+   brand panel on the left, one narrow column on the right. Only the parts the sign-in page uses. */
+
+.page {
+  display: flex;
+  min-height: 100vh;
+  background: var(--bg);
+}
+
+/* Left brand panel */
+.aside {
+  flex: 0 0 520px;
+  min-height: 100vh;
+  padding: 44px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-13);
+  color: #fff;
+  background:
+    radial-gradient(520px 360px at 100% 0%, rgba(108, 192, 112, 0.35), rgba(108, 192, 112, 0) 70%),
+    radial-gradient(420px 300px at 0% 100%, rgba(211, 239, 201, 0.14), rgba(211, 239, 201, 0) 70%),
+    var(--brand);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+.brandMark {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--brand-soft);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.brandText {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.brandName {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: var(--fs-20);
+}
+.brandBy {
+  font-size: var(--fs-12);
+  color: #c3d6c7;
+}
+.pitch {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.wave {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 64px;
+}
+.wave i {
+  display: block;
+  width: 5px;
+  border-radius: 3px;
+  background: var(--brand-soft);
+}
+.wave i.dim {
+  background: rgba(211, 239, 201, 0.4);
+}
+.pitchTitle {
+  margin: 0;
+  color: #fff;
+  font-family: var(--font-heading);
+  font-weight: 800;
+  /* 40px in VoicePilot; this pitch's lines are longer, so a little smaller keeps them to two lines */
+  font-size: 34px;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+.pitchTitle span {
+  color: var(--brand-soft);
+}
+.pitchText {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--sidebar-ink);
+  max-width: 380px;
+}
+.asideFoot {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: #c3d6c7;
+}
+
+/* Right column */
+.main {
+  flex: 999 1 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.topGap {
+  height: 64px;
+}
+.mainInner {
+  width: 100%;
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 16px 32px 64px;
+}
+.col {
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-9);
+}
+
+/* Tablet and phone: the brand panel becomes a compact header. */
+@media (max-width: 1023px) {
+  .page {
+    flex-direction: column;
+  }
+  .aside {
+    flex: none;
+    min-height: 0;
+    padding: 20px 16px;
+  }
+  .pitch,
+  .asideFoot {
+    display: none;
+  }
+  .topGap {
+    display: none;
+  }
+  .mainInner {
+    padding: 24px 16px 48px;
+  }
+  .col {
+    padding-top: 0 !important;
+  }
+}
+
+/* Form title */
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 32px;
+  letter-spacing: var(--tracking-heading);
+  line-height: 1.1;
+}
+.lead {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ink-2);
+  line-height: 1.55;
+}
+
+/* Sign-in fields (44px, 1.5px border, 15px text). */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.field label {
+  font-weight: 600;
+}
+.input {
+  height: var(--control-h);
+  border: var(--border-w) solid var(--line);
+  font-size: 15px;
+}
+.input:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(47, 125, 58, 0.22);
+}
+.pw {
+  position: relative;
+}
+.pw .input {
+  padding-right: 72px;
+}
+.show {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  height: 36px;
+  min-width: 44px;
+  padding: 0 10px;
+  border: none;
+  background: none;
+  font: 700 var(--fs-13) var(--font-ui);
+  color: var(--brand);
+  cursor: pointer;
+  border-radius: 8px;
+}
+.show:hover {
+  background: var(--brand-soft-2);
+}
+
+.muted {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.center {
+  text-align: center;
+}
+
+/* Full-width button, 15px */
+.btn {
+  font-size: 15px;
+}
+.btn:disabled:not([aria-busy='true']) {
+  opacity: 0.55;
+}
+.btnArrow {
+  display: inline-flex;
+  color: var(--brand-soft);
+  flex: none;
+}
+
+/* Note under the form */
+.note {
+  display: flex;
+  gap: var(--space-5);
+  align-items: flex-start;
+  padding: 16px;
+  border-radius: var(--radius-card);
+  background: var(--surface-3);
+  border: 1px solid var(--line-soft);
+  color: var(--link);
+}
+.note svg {
+  flex: none;
+  margin-top: 1px;
+}
+.noteText {
+  font-size: var(--fs-13);
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+/* Error above the form */
+.alert {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  font-size: var(--fs-14);
+  line-height: 1.5;
+}
+.alert svg {
+  flex: none;
+  margin-top: 1px;
+}
+.alertErr {
+  background: var(--danger-fill);
+  border: 1px solid var(--danger-border);
+  color: var(--danger-hover);
+}
+
+/* Touch widths (<1024): every tap target ≥ 44 × 44. */
+@media (max-width: 1023px) {
+  .show {
+    top: 2px;
+    height: var(--tap);
+  }
+}

@@ -1,7 +1,6 @@
-/* VoicePilot styles. Order matters: tokens → base → components → layout → pages. */
+/* VoicePilot styles. Order matters: VoicePilot design tokens → prototype tokens → base → components → layout → pages. */
 
-@import '@fontsource-variable/plus-jakarta-sans';
-@import '@fontsource-variable/jetbrains-mono';
+@import '../vp/tokens.css';
 @import './tokens.css';
 @import './base.css';
 @import './components.css';

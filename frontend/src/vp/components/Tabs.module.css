@@ -1,0 +1,56 @@
+.list {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid #e1dacc;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap);
+  padding: 0 var(--space-7);
+  font: 600 var(--fs-14) var(--font-ui);
+  color: var(--ink-2);
+  text-decoration: none;
+  background: none;
+  border: none;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tab:hover {
+  color: var(--ink);
+  text-decoration: none;
+}
+.tab[aria-selected='true'] {
+  color: var(--ink);
+  font-weight: 700;
+  border-bottom-color: var(--brand);
+}
+.count {
+  font: 600 var(--fs-11) var(--font-ui);
+  color: var(--ink-2);
+  background: var(--surface-2);
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+}
+.panel {
+  padding-top: var(--space-9);
+}
+.panel:focus-visible {
+  outline-offset: 4px;
+}
+/* Phase 11: on phone, tighten tabs so short strips fit; if they still overflow,
+   fade the trailing edge so off-screen tabs read as "more this way". */
+@media (max-width: 599px) {
+  .tab {
+    padding: 0 var(--space-5);
+  }
+  .list {
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+    padding-right: 24px;
+  }
+}
