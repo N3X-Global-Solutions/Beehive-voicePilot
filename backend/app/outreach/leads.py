@@ -22,6 +22,9 @@ from app.core.db import Campaign, CampaignEntry, CallSession, Lead
 LEAD_STATUSES = ("new", "existing", "queued", "calling", "answered", "no_answer", "unreachable")
 SOURCES = ("manual", "csv", "inbound", "crm", "sheets", "webhook")
 OUTCOMES = ("interested", "not_interested", "callback", "do_not_call", "wrong_number", "no_decision")
+# A call's outcome (not a lead's) when a machine took it: a voicemail greeting or a network message.
+VOICEMAIL = "voicemail"
+VOICEMAIL_SUMMARY = "A voicemail or an automated message answered, so nobody was reached. The agent hung up without leaving a message."
 ANSWERED_STATUSES = ("completed",)  # call statuses that mean someone spoke with the agent
 TERMINAL_CALL_STATUSES = ("completed", "failed", "no_answer", "busy")
 
@@ -125,8 +128,8 @@ def on_call_ended(db: Session, call: CallSession) -> None:
     entry = (
         db.exec(select(CampaignEntry).where(CampaignEntry.last_call_id == call.id)).first() if call.campaign_id else None
     )
-    # A call that failed mid-conversation still reached the person.
-    answered = call.status in ANSWERED_STATUSES or call.turns > 0
+    # A call that failed mid-conversation still reached the person (a voicemail, no_answer, didn't).
+    answered = call.status in ANSWERED_STATUSES or (call.status == "failed" and call.turns > 0)
     stamp = now()
 
     if entry is not None and entry.status == "calling":
@@ -169,6 +172,33 @@ def on_call_ended(db: Session, call: CallSession) -> None:
         webhooks.notify_missed(db, call, final=final)
         if call.status in ("no_answer", "busy"):  # rang out or busy (not a dial error on our side)
             whatsapp.queue_for_call(db, call, "not_answered", final=final)
+
+
+def count_as_voicemail(db: Session, call: CallSession, summary: str = VOICEMAIL_SUMMARY) -> None:
+    """A machine took the call (a voicemail greeting, a network message), so nobody was reached: it
+    counts as not answered. A campaign tries again, the missed-call notes and WhatsApp message go out
+    as for a call that rang out, and the lead is never marked do-not-call from what a recording said.
+
+    Works on a call that has just ended (the agent heard the machine and hung up) and on one that
+    on_call_ended already counted as answered (the after-call analysis found it). The caller commits."""
+    recount = call.status in TERMINAL_CALL_STATUSES  # on_call_ended has seen it already
+    lead = db.get(Lead, call.lead_id) if call.lead_id else None
+    entry = db.exec(select(CampaignEntry).where(CampaignEntry.last_call_id == call.id)).first() if call.campaign_id else None
+    call.status = "no_answer"
+    call.analysis = {"summary": summary, "outcome": VOICEMAIL, "at": now().isoformat()}
+    db.add(call)
+    if entry is not None:
+        entry.outcome = VOICEMAIL
+        db.add(entry)
+    if recount:
+        if lead is not None and lead.last_call_id != call.id:
+            return  # the lead has had a newer call since: leave it as that call left it
+        # Undo "answered", so on_call_ended decides again: a retry, unreachable or a missed call.
+        if entry is not None and entry.status == "done":
+            entry.status = "calling"
+        if lead is not None and lead.status == "answered":
+            lead.status = "calling"
+    on_call_ended(db, call)
 
 
 def mark_calling(db: Session, lead: Lead, call: CallSession) -> None:

@@ -80,6 +80,7 @@ OUTCOME_LABEL = {
     "no_decision": "No decision",
     "wrong_number": "Wrong number",
     "do_not_call": "Do not call",
+    "voicemail": "Voicemail",
 }
 OUTCOME_EMOJI = {
     "interested": ":fire:",
@@ -491,7 +492,8 @@ def stats(db: Session, client_id: str, since: datetime, until: datetime) -> dict
     answered = 0
     secs = 0.0
     for c in calls:
-        if c.turns > 0 or (c.status == "completed" and c.duration_secs > 0 and (c.analysis or {}).get("outcome")):
+        # A voicemail (no_answer) may have agent turns, but nobody was reached.
+        if c.status != "no_answer" and (c.turns > 0 or (c.status == "completed" and c.duration_secs > 0 and (c.analysis or {}).get("outcome"))):
             answered += 1
             secs += c.duration_secs or 0
         outcome = (c.analysis or {}).get("outcome")

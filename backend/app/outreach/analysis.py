@@ -1,7 +1,10 @@
 """After-call analysis: one AI-model request per answered call turns the transcript into a summary,
 an outcome, a callback time and the agent's capture fields. The result is saved on the call
 (call.analysis), copied to its lead and campaign entry, later written back to the CRM, and posted to
-the client's Slack if connected, and to the client's outgoing webhooks."""
+the client's Slack if connected, and to the client's outgoing webhooks.
+
+A call a voicemail or a network message took (outcome "voicemail") counts as not answered instead:
+see leads.count_as_voicemail."""
 
 import asyncio
 import json
@@ -11,7 +14,7 @@ from sqlmodel import Session, select
 
 from app.agents.models import AgentConfig
 from app.core.db import Agent, CallSession, CampaignEntry, Lead, engine
-from app.outreach.leads import OUTCOMES, now
+from app.outreach.leads import OUTCOMES, VOICEMAIL, count_as_voicemail, now
 from app.providers import catalog
 from app.providers.llm import complete, parse_json_reply, record_llm_charge, reply_text
 
@@ -19,10 +22,15 @@ OUTCOME_HELP = {
     "interested": "wants the product or service, or agreed to a next step (visit, demo, meeting, purchase)",
     "not_interested": "clearly declined",
     "callback": "asked to be called again later",
-    "do_not_call": "asked not to be called again",
+    "do_not_call": "the person clearly asked not to be called again",
     "wrong_number": "is not the person or business the call was meant for",
     "no_decision": "none of the above, or unclear",
+    VOICEMAIL: "no person spoke: a voicemail greeting, an answering machine, a phone menu, a network message "
+    "(\"the number you are calling is switched off\") or a call-screening assistant took the call",
 }
+CALL_OUTCOMES = (*OUTCOMES, VOICEMAIL)
+# Summary for a call the analysis found a machine on (the agent itself didn't notice).
+VOICEMAIL_FOUND = "A voicemail or an automated message answered, not a person, so the call counts as not answered."
 
 _tasks: set[asyncio.Task] = set()  # keeps background analyses alive until they finish
 
@@ -47,16 +55,19 @@ def _messages(cfg: AgentConfig, transcript: str) -> list[dict]:
     fields = {f.name: f.description or f.name.replace("_", " ") for f in cfg.capture_fields}
     keys = {
         "summary": "two or three short sentences in English: who they are, what they said and want, and any next step",
-        "outcome": " | ".join(OUTCOMES),
+        "outcome": " | ".join(CALL_OUTCOMES),
         "callback_time": "when they asked to be called back, in their words, or \"\"",
         "fields": {name: f"{desc} (\"\" if not mentioned)" for name, desc in fields.items()},
     }
     system = (
-        "You review a phone call between an AI voice agent and a person, and report what happened. "
+        "You review a phone call between an AI voice agent and a person (or a machine that answered for "
+        "them), and report what happened. "
         "Reply with only a JSON object with exactly these keys:\n"
         f"{json.dumps(keys, ensure_ascii=False, indent=1)}\n"
         "Outcome meanings: " + "; ".join(f"{k} = {v}" for k, v in OUTCOME_HELP.items()) + ".\n"
-        "Base everything on what the person actually said. Write field values in English, keeping names "
+        "Base everything on what the person actually said. Words from a recording or an automated system "
+        "(\"leave a message after the tone\", \"you may hang up\", \"press 1\") are not the person's: never "
+        "choose do_not_call, not_interested or callback from them. Write field values in English, keeping names "
         "and numbers as said.\n\nThe agent's brief, for context:\n" + cfg.instructions[:1500]
     )
     return [{"role": "system", "content": system}, {"role": "user", "content": f"Transcript:\n{transcript[:12000]}"}]
@@ -68,6 +79,8 @@ async def analyze_call(call_id: str) -> None:
         agent = db.get(Agent, call.agent_id) if call else None
         if call is None or agent is None:
             return
+        if (call.analysis or {}).get("outcome") == VOICEMAIL:
+            return  # the agent heard a voicemail and hung up: nothing to analyse
         transcript = _transcript_text(call)
         if "Caller:" not in transcript:
             if call.status == "completed":  # picked up, but nobody spoke
@@ -103,6 +116,11 @@ async def analyze_call(call_id: str) -> None:
             return
 
         outcome = str(raw.get("outcome", "")).strip().lower()
+        if outcome == VOICEMAIL:  # a machine took the call: not answered after all
+            count_as_voicemail(db, call, VOICEMAIL_FOUND)
+            db.commit()
+            logger.info(f"[{call_id}] analysed: voicemail, counted as not answered")
+            return
         fields_in = raw.get("fields") if isinstance(raw.get("fields"), dict) else {}
         captured = {f.name: str(fields_in.get(f.name, "")).strip() for f in cfg.capture_fields}
         analysis = {

@@ -315,9 +315,11 @@ export type CallSession = {
 }
 
 export type LeadOutcome = 'interested' | 'not_interested' | 'callback' | 'do_not_call' | 'wrong_number' | 'no_decision'
+/** A call's outcome: a lead's, or voicemail (a machine answered, so the call counts as not answered). */
+export type CallOutcome = LeadOutcome | 'voicemail'
 
 /** After-call analysis: filled in a few seconds after an answered call ends. */
-export type CallAnalysis = Partial<{ summary: string; outcome: LeadOutcome; callback_time: string; fields: Record<string, string>; at: string; error: string }>
+export type CallAnalysis = Partial<{ summary: string; outcome: CallOutcome; callback_time: string; fields: Record<string, string>; at: string; error: string }>
 
 export type LeadStatus = 'new' | 'existing' | 'queued' | 'calling' | 'answered' | 'no_answer' | 'unreachable'
 export type LeadSource = 'manual' | 'csv' | 'inbound' | 'crm' | 'sheets' | 'webhook'
@@ -378,7 +380,7 @@ export type Campaign = {
   started_at: string | null
   finished_at: string | null
   next_window_at: string | null // running but outside calling hours: when calls resume
-  stats: { by_status: Partial<Record<EntryStatus, number>>; outcomes: Partial<Record<LeadOutcome, number>> }
+  stats: { by_status: Partial<Record<EntryStatus, number>>; outcomes: Partial<Record<CallOutcome, number>> }
   whatsapp: WhatsAppChoices // which template goes out after which call ending
   whatsapp_stats: Record<WhatsAppMessageStatus, number>
 }
@@ -392,7 +394,7 @@ export type CampaignEntry = {
   last_call_id: string
   last_call_status: string
   last_call_error: string
-  outcome: LeadOutcome | ''
+  outcome: CallOutcome | ''
   updated_at: string
   lead: { id: string; name: string; phone: string; summary: string }
   whatsapp: { status: WhatsAppMessageStatus; trigger: WhatsAppTrigger; template: string; error: string } | null // its latest WhatsApp message

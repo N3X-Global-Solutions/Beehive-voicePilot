@@ -106,6 +106,14 @@ MAX_COST_PER_CALL_INR = _float("MAX_COST_PER_CALL_INR", 10.0)
 GREETING_WAIT_OUTBOUND_SECS = _float("GREETING_WAIT_OUTBOUND_SECS", 2.5)
 GREETING_WAIT_INBOUND_SECS = _float("GREETING_WAIT_INBOUND_SECS", 1.0)
 
+# Outbound phone calls: hang up when the line's first words are a voicemail greeting or a network
+# message ("leave a message after the tone", "the number you are calling is switched off"), and
+# count the call as not answered. Only what the line says in the first VOICEMAIL_DETECT_SECS counts.
+VOICEMAIL_DETECTION = os.getenv("VOICEMAIL_DETECTION", "true").lower() not in ("0", "false", "no", "off")
+VOICEMAIL_DETECT_SECS = _float("VOICEMAIL_DETECT_SECS", 30.0)
+# More phrases to listen for, comma-separated: e.g. a network message seen in a call's transcript.
+VOICEMAIL_EXTRA_PHRASES = [p.strip() for p in os.getenv("VOICEMAIL_EXTRA_PHRASES", "").split(",") if p.strip()]
+
 # Telephony: Twilio
 TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "")
 TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")

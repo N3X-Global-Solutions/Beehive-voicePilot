@@ -47,7 +47,7 @@ from app.voice.call_metrics import CallMetricsObserver
 from app.core.db import Agent, CallSession, Lead, engine
 from app.outreach.analysis import schedule_analysis
 from app.outreach.builtin_tools import BuiltinTool
-from app.outreach.leads import link_inbound_caller, on_call_ended
+from app.outreach.leads import count_as_voicemail, link_inbound_caller, on_call_ended
 from app.outreach.runtime import prepare_call
 from app.core.errors import public_error
 from app.agents.tools import END_CALL_DESCRIPTION
@@ -55,6 +55,7 @@ from app.providers import catalog, factory
 from app.providers.llm import translate_phrases
 from app.voice.language import LanguageTracker, Turn
 from app.voice.language_follow import LanguageFollower, LanguageHints, Phrases
+from app.voice.voicemail import VoicemailDetector
 
 def _builtin_handler(tool: BuiltinTool, call_id: str, metrics: CallMetricsObserver):
     """Runs a tool the agent asked for. A custom tool (the client's own API) may say a short line
@@ -293,11 +294,33 @@ async def run_agent_call(
     )
     speech_gate = None if browser else CallerSpeechGate()
 
+    call_error = ""
+    ending = False
+    voicemail_heard: str | None = None  # what the line said, if a voicemail or network message answered
+
+    async def on_voicemail(heard: str):
+        """A recording answered: hang up without leaving a message (it counts as not answered)."""
+        nonlocal ending, voicemail_heard
+        if ending:
+            return
+        ending = True
+        voicemail_heard = heard
+        logger.info(f"[{call_id}] Voicemail or a network message answered; hanging up: {heard[:200]}")
+        metrics.end_reason = "Call ended: a voicemail or an automated message answered, so the agent hung up without leaving a message."
+        await worker.cancel()
+
+    voicemail = (
+        VoicemailDetector(on_voicemail, window_secs=config.VOICEMAIL_DETECT_SECS, extra_phrases=config.VOICEMAIL_EXTRA_PHRASES)
+        if not browser and direction == "outbound" and config.VOICEMAIL_DETECTION
+        else None
+    )
+
     pipeline = Pipeline(
         [
             transport.input(),
             *([speech_gate] if speech_gate else []),
             stt,
+            *([voicemail] if voicemail else []),
             *([language_hints] if language_hints else []),
             user_aggregator,
             *([language_follower] if language_follower else []),
@@ -320,9 +343,6 @@ async def run_agent_call(
         enable_rtvi=browser,
         idle_timeout_secs=max(60, cfg.idle_timeout_secs * 4),
     )
-
-    call_error = ""
-    ending = False
 
     @worker.event_handler("on_pipeline_error")
     async def on_pipeline_error(worker, frame):
@@ -430,12 +450,13 @@ async def run_agent_call(
         if greet_task:
             greet_task.cancel()
         metrics.finish()
-        _save_call(call_id, metrics, call_error, cfg)
-        schedule_analysis(call_id)  # summary + outcome, in the background
+        _save_call(call_id, metrics, call_error, cfg, voicemail=voicemail_heard is not None)
+        if voicemail_heard is None:
+            schedule_analysis(call_id)  # summary + outcome, in the background
     return call_id
 
 
-def _save_call(call_id: str, metrics: CallMetricsObserver, error: str, cfg: AgentConfig) -> None:
+def _save_call(call_id: str, metrics: CallMetricsObserver, error: str, cfg: AgentConfig, voicemail: bool = False) -> None:
     summary = metrics.latency_summary()
     usage = metrics.usage()
     with Session(engine) as db:
@@ -445,7 +466,8 @@ def _save_call(call_id: str, metrics: CallMetricsObserver, error: str, cfg: Agen
         call.ended_at = datetime.now(UTC)
         started = call.started_at if call.started_at.tzinfo else call.started_at.replace(tzinfo=UTC)
         call.duration_secs = round((call.ended_at - started).total_seconds(), 1)
-        call.status = "failed" if error else "completed"
+        if not voicemail:
+            call.status = "failed" if error else "completed"
         call.error = error[:500]
         call.turns = summary["turns"]
         call.latency_avg_ms = summary["avg_ms"]
@@ -463,6 +485,9 @@ def _save_call(call_id: str, metrics: CallMetricsObserver, error: str, cfg: Agen
         call.transcript = metrics.transcript
         call.latency_turns = metrics.turns
         db.add(call)
-        on_call_ended(db, call)  # the lead and its campaign entry
+        if voicemail:
+            count_as_voicemail(db, call)  # not answered: the lead, its campaign entry, follow-ups
+        else:
+            on_call_ended(db, call)  # the lead and its campaign entry
         db.commit()
     logger.info(f"[{call_id}] saved: {summary} cost Rs {usage['cost_inr']}")

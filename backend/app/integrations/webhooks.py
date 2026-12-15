@@ -47,7 +47,7 @@ from app.outreach.leads import aware, display_name, field_key, normalize_phone, 
 
 EVENTS: dict[str, tuple[str, str]] = {
     "call.completed": ("Call answered", "Someone spoke with an agent: summary, outcome, captured details and transcript."),
-    "call.missed": ("Call not answered", "A call wasn't answered, the line was busy, it failed, or nobody spoke."),
+    "call.missed": ("Call not answered", "A call wasn't answered, the line was busy, it failed, a voicemail answered, or nobody spoke."),
     "appointment.booked": ("Appointment booked", "An agent booked an appointment during a call."),
     "campaign.started": ("Campaign started", "A campaign started calling."),
     "campaign.paused": ("Campaign paused", "A campaign paused, with the reason."),
@@ -462,7 +462,8 @@ def notify_missed(db: Session, call: CallSession, final: bool) -> None:
             return
         client_id = _client_of(db, call)
         lead = db.get(Lead, call.lead_id) if call.lead_id else None
-        reason = "nobody_spoke" if call.status == "completed" else call.status
+        voicemail = (call.analysis or {}).get("outcome") == "voicemail"
+        reason = "voicemail" if voicemail else "nobody_spoke" if call.status == "completed" else call.status
         if client_id:
             _queue(
                 db,
