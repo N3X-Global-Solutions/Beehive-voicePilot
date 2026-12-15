@@ -3,6 +3,7 @@ import type { Navigate } from '@/app/routes'
 import { useSession } from '@/app/session'
 import { Icon } from '@/components/Icon'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { Loading, Skeleton } from '@/components/Skeleton'
 import { Avatar, Badge, CopyField, Dot, Field, IconChip, PageHead, Section, Spinner } from '@/components/ui'
 import { agentIndex } from '@/features/calls/useCalls'
 import { api, type Catalog, type Client, type Health, type PartKind, type Price } from '@/lib/api'
@@ -188,7 +189,14 @@ function AdminSettings({
                 </dl>
               </div>
             ) : (
-              <span className="muted">Loading…</span>
+              <Loading label="Loading cost rates" className="skel-stack wide" style={{ width: '100%', gap: 14 }}>
+                {[180, 220, 160, 240, 200, 170].map((w, i) => (
+                  <span key={i} className="skel-inline" style={{ justifyContent: 'space-between', width: '100%' }}>
+                    <Skeleton w={w * 0.7} />
+                    <Skeleton w={w} />
+                  </span>
+                ))}
+              </Loading>
             )}
           </Section>
           <Section icon="shield" title="Limits" description="Server-wide limits applied to every call, whatever an agent's own settings say.">

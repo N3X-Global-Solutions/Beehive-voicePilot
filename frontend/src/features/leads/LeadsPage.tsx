@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Navigate } from '@/app/routes'
 import { Icon } from '@/components/Icon'
 import { Modal } from '@/components/Modal'
+import { TableSkeleton } from '@/components/Skeleton'
 import { Avatar, Badge, EmptyState, Field, IconChip, PageHead, Spinner } from '@/components/ui'
 import { api, type Client, type LeadInput, type LeadList, type LeadSource, type LeadStatus } from '@/lib/api'
 import { timeAgo } from '@/lib/format'
@@ -136,9 +137,19 @@ export function LeadsPage({ clients, navigate }: { clients: Client[]; navigate: 
         )}
 
         {!list ? (
-          <div className="splash" style={{ minHeight: 200 }}>
-            <Spinner />
-          </div>
+          <TableSkeleton
+            label="Loading leads"
+            rows={10}
+            columns={[
+              { label: 'Lead', cell: 'avatar' },
+              { label: 'Phone', cell: 'text' },
+              { label: 'Status', cell: 'pill' },
+              { label: 'Outcome', cell: 'pill' },
+              { label: 'Source', cell: 'text' },
+              { label: 'Calls', cell: 'num' },
+              { label: 'Last call', cell: 'num' },
+            ]}
+          />
         ) : total === 0 && !q && !source ? (
           <EmptyState
             icon="idCard"

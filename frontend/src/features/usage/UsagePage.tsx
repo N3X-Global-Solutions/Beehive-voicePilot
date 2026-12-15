@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Icon, type IconName } from '@/components/Icon'
 import { Modal } from '@/components/Modal'
-import { Dot, IconChip, PageHead, Spinner } from '@/components/ui'
+import { CardSkeleton, ChartSkeleton, KpisSkeleton, ListSkeleton, Loading, Skeleton } from '@/components/Skeleton'
+import { Dot, IconChip, PageHead } from '@/components/ui'
 import { api, type CreditEntry, type CreditState, type ProviderUsage, type UsagePart, type UsageReport } from '@/lib/api'
 import { formatDate } from '@/lib/format'
 
@@ -120,18 +121,45 @@ export function UsagePage({ onCreditsChanged }: { onCreditsChanged: () => void }
 
   if (!report) {
     return (
-      <>
+      <div className="usage-page">
         {head}
         {error ? (
           <div className="banner tone-red">
             <Icon name="alert" /> <span className="grow">{error}</span>
           </div>
         ) : (
-          <div className="splash" style={{ minHeight: 280 }}>
-            <Spinner />
-          </div>
+          <Loading label="Loading usage" className="usage-page">
+            <KpisSkeleton count={4} className="kpis usage-kpis" label="" />
+            <div className="usage-row">
+              <div className="card">
+                <div className="card-head">
+                  <Skeleton w={140} h={13} />
+                </div>
+                <ChartSkeleton label="" />
+              </div>
+              <div className="card">
+                <div className="card-head">
+                  <Skeleton w={120} h={13} />
+                </div>
+                <ListSkeleton rows={4} icon={false} label="" />
+              </div>
+            </div>
+            <div className="card">
+              <div className="card-head">
+                <span className="skel-stack grow">
+                  <Skeleton w={130} h={13} />
+                  <Skeleton w={320} h={10} />
+                </span>
+              </div>
+              <div className="wallet-grid">
+                {[0, 1, 2].map((i) => (
+                  <CardSkeleton key={i} className="wallet" lines={3} />
+                ))}
+              </div>
+            </div>
+          </Loading>
         )}
-      </>
+      </div>
     )
   }
 

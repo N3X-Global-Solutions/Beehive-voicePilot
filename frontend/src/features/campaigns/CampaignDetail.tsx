@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Navigate } from '@/app/routes'
 import { Icon } from '@/components/Icon'
+import { Loading, Skeleton, TableSkeleton } from '@/components/Skeleton'
 import { Badge, EmptyState, IconChip, Spinner } from '@/components/ui'
 import { LeadModal } from '@/features/leads/LeadModal'
 import { api, type Campaign, type CampaignEntry, type Client, type EntryStatus, type WhatsAppTrigger } from '@/lib/api'
@@ -80,9 +81,47 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
         </EmptyState>
       </div>
     ) : (
-      <div className="splash" style={{ minHeight: 280 }}>
-        <Spinner />
-      </div>
+      <Loading label="Loading the campaign">
+        <div className="card campaign-head">
+          <Skeleton w={44} h={44} r={12} />
+          <span className="skel-stack grow">
+            <Skeleton w={90} h={10} />
+            <Skeleton w={260} h={20} r={6} />
+            <span className="skel-inline" style={{ gap: 6 }}>
+              {[64, 90, 110, 140].map((w) => (
+                <Skeleton key={w} w={w} h={20} r={999} />
+              ))}
+            </span>
+          </span>
+        </div>
+        <div className="card campaign-progress">
+          <span className="skel-inline" style={{ justifyContent: 'space-between', width: '100%' }}>
+            <Skeleton w={160} h={13} />
+            <Skeleton w={32} h={10} />
+          </span>
+          <Skeleton h={10} r={999} />
+          <div className="campaign-tiles">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="campaign-tile">
+                <Skeleton w={70} h={10} />
+                <Skeleton w={36} h={20} r={6} />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="card">
+          <TableSkeleton
+            label=""
+            columns={[
+              { label: 'Lead', cell: 'two' },
+              { label: 'Status', cell: 'pill' },
+              { label: 'Tries', cell: 'num' },
+              { label: 'Outcome', cell: 'pill' },
+              { label: 'Details', cell: 'text' },
+            ]}
+          />
+        </div>
+      </Loading>
     )
   }
 

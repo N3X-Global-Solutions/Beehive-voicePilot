@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Navigate } from '@/app/routes'
 import { Icon, type IconName } from '@/components/Icon'
+import { ChartSkeleton, KpiValueSkeleton, Skeleton } from '@/components/Skeleton'
 import { Avatar, Badge, Dot, EmptyState, IconChip } from '@/components/ui'
 import { CallTable } from '@/features/calls/CallTable'
 import { PortalBadge } from '@/features/clients/PortalBadge'
@@ -15,7 +16,8 @@ import { Hero } from './Hero'
 
 const DAYS = 14
 
-type Kpi = { label: string; value: string; unit?: string; sub: string; icon: IconName; status?: Tone }
+// value / sub null = still loading (shown as a placeholder)
+type Kpi = { label: string; value: string | null; unit?: string; sub: string | null; icon: IconName; status?: Tone }
 
 type Attention = { key: string; tone: Tone; icon: IconName; title: string; detail: string; action?: { label: string; run: () => void } }
 
@@ -34,6 +36,7 @@ export function AdminOverviewPage({
   const calls = useCalls(undefined, 0, 500, 20000)
   const agents = useMemo(() => agentIndex(clients), [clients])
   const [usage, setUsage] = useState<UsageReport | null>(null)
+  const [usageLoading, setUsageLoading] = useState(true)
   const [copied, setCopied] = useState('')
 
   useEffect(() => {
@@ -41,6 +44,7 @@ export function AdminOverviewPage({
       .usage(30)
       .then(setUsage)
       .catch(() => {})
+      .finally(() => setUsageLoading(false))
   }, [])
 
   const since = useMemo(() => {
@@ -124,19 +128,19 @@ export function AdminOverviewPage({
     { label: 'Agents', value: String(agents.size), sub: `${allLines.filter((l) => l.status === 'ok').length} of ${allLines.length} client numbers connected`, icon: 'bot' },
     {
       label: 'Calls',
-      value: usage ? usage.calls.toLocaleString() : '–',
-      sub: usage ? `Last 30 days · ${usage.call_minutes.toFixed(0)} min` : 'Last 30 days',
+      value: usage ? usage.calls.toLocaleString() : usageLoading ? null : '–',
+      sub: usage ? `Last 30 days · ${usage.call_minutes.toFixed(0)} min` : usageLoading ? null : 'Last 30 days',
       icon: 'phone',
     },
     {
       label: 'Avg response time',
-      value: avgLatency != null ? Math.round(avgLatency).toLocaleString() : '–',
+      value: !calls ? null : avgLatency != null ? Math.round(avgLatency).toLocaleString() : '–',
       unit: avgLatency != null ? 'ms' : undefined,
       sub: `Voice calls, last ${DAYS} days`,
       icon: 'timer',
       status: latencyTone(avgLatency, 1000, 1400),
     },
-    { label: 'Spend', value: usage ? inr(usage.total) : '–', sub: 'Last 30 days · ex-GST', icon: 'coins' },
+    { label: 'Spend', value: usage ? inr(usage.total) : usageLoading ? null : '–', sub: 'Last 30 days · ex-GST', icon: 'coins' },
   ]
 
   // ---------------------------------------------------------------- needs attention
@@ -215,10 +219,10 @@ export function AdminOverviewPage({
               <IconChip icon={k.icon} size="sm" />
             </div>
             <div className="kpi-value">
-              {k.value}
-              {k.unit && <small>{k.unit}</small>}
+              {k.value ?? <KpiValueSkeleton />}
+              {k.value != null && k.unit && <small>{k.unit}</small>}
             </div>
-            <div className="kpi-sub">{k.sub}</div>
+            <div className="kpi-sub">{k.sub ?? <Skeleton w={110} h={10} />}</div>
           </div>
         ))}
       </div>
@@ -230,9 +234,9 @@ export function AdminOverviewPage({
               <h3>Calls by client</h3>
               <p>Calls per day, last {DAYS} days</p>
             </div>
-            <Badge>{[...perClient.values()].reduce((s, r) => s + r.calls, 0)} calls</Badge>
+            {calls ? <Badge>{[...perClient.values()].reduce((s, r) => s + r.calls, 0)} calls</Badge> : <Skeleton w={64} h={20} r={999} />}
           </div>
-          <CallsByClientChart calls={calls ?? []} agents={agents} clients={clients} days={DAYS} />
+          {calls ? <CallsByClientChart calls={calls} agents={agents} clients={clients} days={DAYS} /> : <ChartSkeleton bars={DAYS} label="Loading calls by client" />}
         </div>
 
         <div className="card">
@@ -332,8 +336,8 @@ export function AdminOverviewPage({
                           <span className="faint">–</span>
                         )}
                       </td>
-                      <td className="num cell-title">{stats?.calls ?? 0}</td>
-                      <td className="num muted nowrap">{stats?.last ? timeAgo(stats.last.started_at) : '–'}</td>
+                      <td className="num cell-title">{calls ? (stats?.calls ?? 0) : <Skeleton w={24} />}</td>
+                      <td className="num muted nowrap">{!calls ? <Skeleton w={52} /> : stats?.last ? timeAgo(stats.last.started_at) : '–'}</td>
                     </tr>
                   )
                 })}
@@ -401,7 +405,8 @@ export function AdminOverviewPage({
           </EmptyState>
         ) : (
           <CallTable
-            calls={(calls ?? []).slice(0, 6)}
+            calls={calls ? calls.slice(0, 6) : null}
+            loadingRows={6}
             agents={agents}
             compact
             onOpenAgent={(r) => navigate({ page: 'agent', clientId: r.clientId, agentId: r.agentId, tab: 'logs' })}

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, type IconName } from '@/components/Icon'
 import { ThemeToggle } from '@/components/ThemeToggle'
-import { Avatar, EmptyState, Spinner } from '@/components/ui'
+import { PageSkeleton } from '@/components/Skeleton'
+import { Avatar, EmptyState } from '@/components/ui'
 import { AgentsPage } from '@/features/agents/AgentsPage'
 import { AgentWorkspace } from '@/features/agents/AgentWorkspace'
 import { NewAgentPage } from '@/features/agents/NewAgentPage'
@@ -191,11 +192,9 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
 
   let content: ReactNode
   if (!clients || !catalog) {
-    content = error ? null : (
-      <div className="splash" style={{ minHeight: 320 }}>
-        <Spinner />
-      </div>
-    )
+    // Placeholders shaped like the page being opened, until the clients and catalogue arrive.
+    const variant = ['overview', 'usage'].includes(view.page) ? 'overview' : ['agents', 'campaigns', 'integrations'].includes(view.page) && !('campaignId' in view && view.campaignId) ? 'cards' : 'table'
+    content = error ? null : <PageSkeleton variant={variant} />
   } else if (view.page === 'overview') {
     content = isAdmin ? (
       <AdminOverviewPage clients={list} health={health} catalog={catalog} navigate={navigate} />

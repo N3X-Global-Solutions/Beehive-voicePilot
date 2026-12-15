@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Icon, type IconName } from '@/components/Icon'
-import { Avatar, Badge, EmptyState, PageHead, Spinner } from '@/components/ui'
+import { ListSkeleton, Loading, Skeleton } from '@/components/Skeleton'
+import { Avatar, Badge, EmptyState, PageHead } from '@/components/ui'
 import { api, type Client, type KnowledgeDoc, type KnowledgeList } from '@/lib/api'
 import { timeAgo, words } from '@/lib/format'
 import { DocModal } from './DocModal'
@@ -70,9 +71,17 @@ export function KnowledgePage({ clients }: { clients: Client[] }) {
         </div>
       )}
       {!data ? (
-        <div className="splash" style={{ minHeight: 240 }}>
-          <Spinner />
-        </div>
+        <Loading label="Loading documents" className="row-2-1 kb-layout">
+          <div className="card">
+            <ListSkeleton rows={5} label="" />
+          </div>
+          <div className="card">
+            <div className="card-head">
+              <Skeleton w={150} h={13} />
+            </div>
+            <ListSkeleton rows={3} icon={false} label="" />
+          </div>
+        </Loading>
       ) : (
         <div className="row-2-1 kb-layout">
           <div className="card">

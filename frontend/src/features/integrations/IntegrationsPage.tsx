@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Navigate } from '@/app/routes'
 import { Icon } from '@/components/Icon'
+import { CardGridSkeleton, Loading, Skeleton } from '@/components/Skeleton'
 import { Badge, EmptyState, PageHead, Spinner } from '@/components/ui'
 import {
   api,
@@ -632,9 +633,17 @@ export function IntegrationsPage({
       )}
 
       {!cards ? (
-        <div className="splash" style={{ minHeight: 240 }}>
-          <Spinner />
-        </div>
+        <Loading label="Loading integrations">
+          {[3, 3].map((count, i) => (
+            <section key={i} className="int-group">
+              <div className="int-group-head">
+                <Skeleton w={130} h={15} />
+                <Skeleton w={280} h={11} />
+              </div>
+              <CardGridSkeleton count={count} gridClass="int-grid" cardClass="int-card" lines={3} label="" />
+            </section>
+          ))}
+        </Loading>
       ) : (
         GROUPS.map((g) => (
           <section key={g.title} className="int-group">

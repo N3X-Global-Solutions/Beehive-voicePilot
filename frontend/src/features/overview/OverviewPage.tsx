@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import type { Navigate } from '@/app/routes'
 import { useSession } from '@/app/session'
 import { Icon, type IconName } from '@/components/Icon'
+import { ChartSkeleton, KpiValueSkeleton, Skeleton } from '@/components/Skeleton'
 import { Avatar, Badge, Dot, EmptyState, IconChip } from '@/components/ui'
 import { CallTable } from '@/features/calls/CallTable'
 import { agentIndex, useCalls } from '@/features/calls/useCalls'
@@ -13,7 +14,8 @@ import { Hero } from './Hero'
 
 const DAYS = 14
 
-type Kpi = { label: string; value: string; unit?: string; sub: string; icon: IconName; status?: Tone }
+// value / sub null = still loading (shown as a placeholder)
+type Kpi = { label: string; value: string | null; unit?: string; sub: string | null; icon: IconName; status?: Tone }
 
 /** The client portal's dashboard (the client's own data only): KPIs, call volume + their setup,
  *  recent calls + recently edited agents. The administrator's overview is AdminOverviewPage. */
@@ -107,10 +109,10 @@ export function OverviewPage({
   const connected = lines.filter((l) => l.status === 'ok').length
   const kpis: Kpi[] = [
     { label: 'Active agents', value: String(agents.size), sub: `${client.agents.filter((a) => lines.some((l) => l.inbound_agent_id === a.id)).length} answering a number`, icon: 'bot' },
-    { label: 'Calls', value: calls ? String(stats.total) : '–', sub: `${stats.today} today`, icon: 'phone' },
+    { label: 'Calls', value: calls ? String(stats.total) : null, sub: calls ? `${stats.today} today` : null, icon: 'phone' },
     {
       label: 'Avg response time',
-      value: stats.avgLatency != null ? Math.round(stats.avgLatency).toLocaleString() : '–',
+      value: !calls ? null : stats.avgLatency != null ? Math.round(stats.avgLatency).toLocaleString() : '–',
       unit: stats.avgLatency != null ? 'ms' : undefined,
       sub: 'Caller stops → agent speaks',
       icon: 'timer',
@@ -118,12 +120,12 @@ export function OverviewPage({
     },
     {
       label: 'Success rate',
-      value: stats.successRate != null ? stats.successRate.toFixed(0) : '–',
+      value: !calls ? null : stats.successRate != null ? stats.successRate.toFixed(0) : '–',
       unit: stats.successRate != null ? '%' : undefined,
       sub: 'Calls completed without error',
       icon: 'check',
     },
-    { label: 'Talk time', value: calls ? stats.minutes.toFixed(1) : '–', unit: calls ? 'min' : undefined, sub: 'Across all calls', icon: 'clock' },
+    { label: 'Talk time', value: calls ? stats.minutes.toFixed(1) : null, unit: 'min', sub: 'Across all calls', icon: 'clock' },
   ]
   const maxDay = Math.max(1, ...stats.days.map((d) => d.count))
   const recentAgents = client.agents
@@ -146,10 +148,10 @@ export function OverviewPage({
               <IconChip icon={k.icon} size="sm" />
             </div>
             <div className="kpi-value">
-              {k.value}
-              {k.unit && <small>{k.unit}</small>}
+              {k.value ?? <KpiValueSkeleton />}
+              {k.value != null && k.unit && <small>{k.unit}</small>}
             </div>
-            <div className="kpi-sub">{k.sub}</div>
+            <div className="kpi-sub">{k.sub ?? <Skeleton w={110} h={10} />}</div>
           </div>
         ))}
       </div>
@@ -161,26 +163,30 @@ export function OverviewPage({
               <h3>Call volume</h3>
               <p>Calls per day, last {DAYS} days</p>
             </div>
-            <Badge>{stats.days.reduce((s, d) => s + d.count, 0)} calls</Badge>
+            {calls ? <Badge>{stats.days.reduce((s, d) => s + d.count, 0)} calls</Badge> : <Skeleton w={64} h={20} r={999} />}
           </div>
-          <div className="chart">
-            <div className="chart-grid" role="img" aria-label={`Calls per day over the last ${DAYS} days`}>
-              {stats.days.map((d) => (
-                <div
-                  key={d.date.toISOString()}
-                  className={`daybar${d.count === 0 ? ' zero' : ''}`}
-                  title={`${d.date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}: ${d.count} call${d.count === 1 ? '' : 's'}`}
-                >
-                  <span style={{ height: `${(d.count / maxDay) * 100}%` }} />
-                </div>
-              ))}
+          {!calls ? (
+            <ChartSkeleton bars={DAYS} label="Loading call volume" />
+          ) : (
+            <div className="chart">
+              <div className="chart-grid" role="img" aria-label={`Calls per day over the last ${DAYS} days`}>
+                {stats.days.map((d) => (
+                  <div
+                    key={d.date.toISOString()}
+                    className={`daybar${d.count === 0 ? ' zero' : ''}`}
+                    title={`${d.date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}: ${d.count} call${d.count === 1 ? '' : 's'}`}
+                  >
+                    <span style={{ height: `${(d.count / maxDay) * 100}%` }} />
+                  </div>
+                ))}
+              </div>
+              <div className="daybar-labels">
+                {stats.days.map((d, i) => (
+                  <span key={i}>{i % 2 === 1 ? '' : d.date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
+                ))}
+              </div>
             </div>
-            <div className="daybar-labels">
-              {stats.days.map((d, i) => (
-                <span key={i}>{i % 2 === 1 ? '' : d.date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
-              ))}
-            </div>
-          </div>
+          )}
         </div>
 
         <div className="card">
@@ -246,7 +252,8 @@ export function OverviewPage({
             </EmptyState>
           ) : (
             <CallTable
-              calls={(calls ?? []).slice(0, 6)}
+              calls={calls ? calls.slice(0, 6) : null}
+              loadingRows={6}
               agents={agents}
               compact
               onOpenAgent={(r) => navigate({ page: 'agent', clientId: r.clientId, agentId: r.agentId, tab: 'logs' })}
