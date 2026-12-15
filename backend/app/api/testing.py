@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
-from app.agents.models import LANGUAGES, SCRIPTS, AgentConfig
+from app.agents.models import LANGUAGES, AgentConfig
 from app.agents.tools import openai_tools
 from app.api.deps import agent_or_404
 from app.core.db import get_session
@@ -17,8 +17,9 @@ from app.core.security import Principal, principal
 from app.core.errors import NO_LLM_KEY, public_error
 from app.providers import catalog
 from app.providers.factory import chat_request
-from app.providers.llm import record_llm_charge
+from app.providers.llm import LLMError, record_llm_charge, translate_phrases
 from app.outreach.runtime import prepare_call
+from app.voice.language import LanguageTracker, with_note
 
 router = APIRouter(tags=["testing"])
 
@@ -58,6 +59,14 @@ async def chat(agent_id: str, body: ChatIn, who: Principal = Depends(principal),
         for t in setup.tools
     ]
     first_new = len(messages)  # what this turn adds is returned, so the next turn keeps tool results
+    # Following the caller's language works as on a call: the caller's turns so far decide the
+    # language, and the request carries the note (the returned messages don't).
+    tracker = LanguageTracker(cfg.language, cfg.follow_languages()) if cfg.auto_detect_language else None
+    if tracker:
+        for m in history:
+            if m["role"] == "user" and m["content"].strip():
+                tracker.observe(m["content"])
+    note = tracker.reply_note() if tracker else None
     tool_log: list[dict] = []
     cost = 0.0
     ended = False
@@ -66,7 +75,7 @@ async def chat(agent_id: str, body: ChatIn, who: Principal = Depends(principal),
 
     async with httpx.AsyncClient(timeout=30) as client:
         for _ in range(4):  # at most 3 tool rounds, then a final answer
-            data = await _chat(client, provider, messages, cfg.temperature, tools, db, source="chat", agent_id=agent.id)
+            data = await _chat(client, provider, with_note(messages, note), cfg.temperature, tools, db, source="chat", agent_id=agent.id)
             cost += data["_cost_inr"]
             message = data["choices"][0]["message"]
             calls = message.get("tool_calls") or []
@@ -98,6 +107,7 @@ async def chat(agent_id: str, body: ChatIn, who: Principal = Depends(principal),
         "messages": [*messages[first_new:], {"role": "assistant", "content": reply}],
         "tool_calls": tool_log,
         "ended": ended,
+        "language": tracker.current if tracker else cfg.language,
         "latency_ms": round((time.perf_counter() - started) * 1000),
         "cost_inr": round(cost, 4) if who.is_admin else None,  # provider cost is admin-only
     }
@@ -171,28 +181,11 @@ async def translate(body: TranslateIn, db: Session = Depends(get_session)):
     texts = {k: v for k, v in body.texts.items() if v.strip()}
     if not texts or body.language == "en-IN":
         return {"texts": body.texts}
-    name, script = LANGUAGES[body.language], SCRIPTS[body.language]
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                f"You translate short phrases that a voice agent speaks on phone calls into {name} ({script}). "
-                f"Use natural, polite, spoken {name}, the way a friendly call-centre agent talks. "
-                "Keep person names, brand names and numbers unchanged. "
-                "Reply with only a JSON object that has exactly the same keys as the input."
-            ),
-        },
-        {"role": "user", "content": json.dumps(texts, ensure_ascii=False)},
-    ]
-    async with httpx.AsyncClient(timeout=30) as client:
-        data = await _chat(client, provider, messages, temperature=0.2, tools=[], db=db, source="translate")
-    content = (data["choices"][0]["message"].get("content") or "").strip()
-    content = content.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
     try:
-        translated = json.loads(content)
-    except json.JSONDecodeError:
-        raise HTTPException(502, f"Could not parse translation: {content[:200]}")
-    return {"texts": {k: str(translated.get(k) or v) for k, v in body.texts.items()}}
+        translated = await translate_phrases(provider, body.language, texts)
+    except LLMError as e:
+        raise HTTPException(502, public_error(str(e)))
+    return {"texts": {**body.texts, **translated}}
 
 
 # ---------------------------------------------------------------- demo tool (for trying tools in the UI)

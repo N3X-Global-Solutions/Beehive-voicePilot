@@ -58,6 +58,51 @@ export function defaultVoice(catalog: Catalog, tts: ProviderId, language: string
   return (own ?? voicesFor(catalog, tts, language)[0])?.id
 }
 
+// Sarvam personas say what they're for, not who they are: these suit a phone agent best.
+const AGENT_STYLES = ['conversational', 'conversation', 'customer', 'companion', 'assistant']
+
+function voiceGender(v: Voice) {
+  const style = v.style.toLowerCase()
+  return style.includes('female') ? 'female' : /\bmale\b/.test(style) ? 'male' : null
+}
+
+/**
+ * The voice the agent speaks `language` with when it follows the caller there: its own voice if
+ * that speaks the language, else the same speaker in that language, else one of the same gender,
+ * else one in the same style, else one suited to calls. Mirrors the backend
+ * (app/providers/catalog.py, matching_voice), which picks the voice during the call.
+ */
+export function matchingVoice(catalog: Catalog, tts: ProviderId, voiceId: string, language: string): Voice | undefined {
+  const all = catalog.voices.filter((v) => v.provider === tts)
+  const main = all.find((v) => v.id === voiceId)
+  if (main && voiceFits(main, language)) return main
+  const own = all.filter((v) => v.language === language)
+  const pool = own.length ? own : all.filter((v) => voiceFits(v, language))
+  if (!main) return pool[0]
+  const gender = voiceGender(main)
+  const score = (v: Voice) => [
+    v.name.toLowerCase() === main.name.toLowerCase(),
+    gender !== null && voiceGender(v) === gender,
+    v.style === main.style,
+    AGENT_STYLES.some((s) => v.style.includes(s)),
+  ]
+  // The first of equals wins, as in the backend: catalogue order breaks ties.
+  const better = (a: Voice, b: Voice) => {
+    const [sa, sb] = [score(a), score(b)]
+    const i = sa.findIndex((x, k) => x !== sb[k])
+    return i >= 0 && sa[i]
+  }
+  return pool.reduce<Voice | undefined>((best, v) => (!best || better(v, best) ? v : best), undefined)
+}
+
+/** The voice for each language the agent may switch to while following the caller. */
+export function voiceForLanguage(catalog: Catalog, config: AgentConfig, language: string): Voice | undefined {
+  const voices = catalog.voices.filter((v) => v.provider === config.tts_provider)
+  if (language === config.language) return voices.find((v) => v.id === config.voice)
+  const chosen = voices.find((v) => v.id === config.language_voices?.[language] && voiceFits(v, language))
+  return chosen ?? matchingVoice(catalog, config.tts_provider, config.voice, language)
+}
+
 /** Languages both the speech recognition and voice providers support. */
 export function callLanguages(catalog: Catalog, stt: ProviderId, tts: ProviderId) {
   const a = provider(catalog, stt)?.stt?.languages ?? []
@@ -84,6 +129,11 @@ export function switchProvider(catalog: Catalog, config: AgentConfig, kind: Part
       next.voice = fallback
       if (kind === 'tts') notes.push(`Voice set to ${catalog.voices.find((v) => v.id === fallback && v.provider === next.tts_provider)?.name}. Pick another in the Voice tab.`)
     }
+  }
+  // Voices chosen per language belong to the old voice provider; other languages may have gone.
+  if (next.language_voices && Object.keys(next.language_voices).length) {
+    next.language_voices =
+      kind === 'tts' ? {} : Object.fromEntries(Object.entries(next.language_voices).filter(([code]) => languages.includes(code) && code !== next.language))
   }
   if (kind === 'stt' && id !== 'sarvam' && next.turn_detection === 'sarvam') {
     next.turn_detection = 'fast'

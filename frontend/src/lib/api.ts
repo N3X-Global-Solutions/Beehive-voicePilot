@@ -12,6 +12,8 @@ export type AgentConfig = {
   instructions: string
   language: string
   auto_detect_language: boolean
+  // While following the caller: the voice for each other language. Unset = the closest match (matchingVoice).
+  language_voices?: Record<string, string>
   voice: string
   pace: number
   temperature: number

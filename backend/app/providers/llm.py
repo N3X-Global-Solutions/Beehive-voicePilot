@@ -8,8 +8,9 @@ import httpx
 from loguru import logger
 from sqlmodel import Session
 
-from app.core.db import UsageCharge
+from app.core.db import UsageCharge, engine
 from app.providers import catalog
+from app.providers.catalog import LANGUAGES, SCRIPTS
 from app.providers.factory import chat_request
 
 
@@ -70,3 +71,29 @@ def parse_json_reply(text: str) -> dict:
     if not isinstance(value, dict):
         raise LLMError("The reply is not a JSON object")
     return value
+
+
+def translation_messages(language: str, texts: dict[str, str]) -> list[dict]:
+    name, script = LANGUAGES[language], SCRIPTS[language]
+    return [
+        {
+            "role": "system",
+            "content": (
+                f"You translate short phrases that a voice agent speaks on phone calls into {name} ({script}). "
+                f"Use natural, polite, spoken {name}, the way a friendly call-centre agent talks. "
+                "Keep person names, brand names and numbers unchanged. "
+                "Reply with only a JSON object that has exactly the same keys as the input."
+            ),
+        },
+        {"role": "user", "content": json.dumps(texts, ensure_ascii=False)},
+    ]
+
+
+async def translate_phrases(provider: str, language: str, texts: dict[str, str], *, agent_id: str = "") -> dict[str, str]:
+    """An agent's fixed phrases (greeting, goodbye...) in another language, same keys. Its cost is
+    recorded on the Usage page. Raises LLMError."""
+    data = await complete(provider, translation_messages(language, texts), temperature=0.2)
+    with Session(engine) as db:
+        record_llm_charge(db, provider, data.get("usage") or {}, "translate", agent_id)
+    translated = parse_json_reply(reply_text(data))
+    return {k: str(translated.get(k) or v) for k, v in texts.items()}

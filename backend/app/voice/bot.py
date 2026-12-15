@@ -52,6 +52,9 @@ from app.outreach.runtime import prepare_call
 from app.core.errors import public_error
 from app.agents.tools import END_CALL_DESCRIPTION
 from app.providers import catalog, factory
+from app.providers.llm import translate_phrases
+from app.voice.language import LanguageTracker, Turn
+from app.voice.language_follow import LanguageFollower, LanguageHints, Phrases
 
 def _builtin_handler(tool: BuiltinTool, call_id: str, metrics: CallMetricsObserver):
     """Runs a tool the agent asked for. A custom tool (the client's own API) may say a short line
@@ -213,6 +216,25 @@ async def run_agent_call(
     tts = factory.make_tts(cfg, out_sample_rate)
     llm = factory.make_llm(cfg)
 
+    # The agent's fixed lines, in whatever language the call is in (see "Follow the caller's language").
+    phrases = Phrases(
+        base={k: getattr(cfg, k) for k in ("goodbye_message", "nudge_message", "repeat_message")},
+        primary=cfg.language,
+        translate=lambda language, texts: translate_phrases(cfg.llm_provider, language, texts, agent_id=agent.id),
+    )
+    language_hints = language_follower = None
+    if cfg.auto_detect_language:
+        tracker = LanguageTracker(cfg.language, cfg.follow_languages())
+        llm.set_reply_note(tracker.reply_note)
+        language_hints = LanguageHints()
+
+        def on_language_switch(turn: Turn, line: str) -> None:
+            logger.info(f"[{call_id}] {line}")
+            metrics.add_event(line)
+            phrases.switch(turn.language)
+
+        language_follower = LanguageFollower(tracker, factory.language_plan(cfg), hints=language_hints, on_switch=on_language_switch)
+
     functions: list[FunctionSchema] = []
     end_refused_at = -1
     if cfg.end_call_enabled:
@@ -245,7 +267,7 @@ async def run_agent_call(
             await params.result_callback(
                 {"status": "ending call"}, properties=FunctionCallResultProperties(run_llm=False)
             )
-            await params.llm.push_frame(TTSSpeakFrame(cfg.goodbye_message))
+            await params.llm.push_frame(TTSSpeakFrame(phrases.get("goodbye_message")))
             await params.llm.push_frame(EndWorkerFrame(reason="end_call tool"))
 
         llm.register_function("end_call", end_call)
@@ -276,7 +298,9 @@ async def run_agent_call(
             transport.input(),
             *([speech_gate] if speech_gate else []),
             stt,
+            *([language_hints] if language_hints else []),
             user_aggregator,
+            *([language_follower] if language_follower else []),
             llm,
             tts,
             transport.output(),
@@ -320,7 +344,7 @@ async def run_agent_call(
             # e.g. a transient LLM 503: say so instead of leaving the caller in silence.
             if isinstance(getattr(frame, "processor", None), LLMService):
                 logger.warning(f"[{call_id}] LLM error, asking caller to repeat: {text[:200]}")
-                await worker.queue_frames([TTSSpeakFrame(cfg.repeat_message)])
+                await worker.queue_frames([TTSSpeakFrame(phrases.get("repeat_message"))])
             return
         ending = True
         call_error = public_error(text)[:500]  # shown in call logs; the log line below keeps the raw text
@@ -337,11 +361,11 @@ async def run_agent_call(
         nonlocal idle_count
         idle_count += 1
         if idle_count == 1:
-            await worker.queue_frames([TTSSpeakFrame(cfg.nudge_message)])
+            await worker.queue_frames([TTSSpeakFrame(phrases.get("nudge_message"))])
         else:
             logger.info("Caller silent after a nudge; ending call")
             metrics.end_reason = metrics.end_reason or "Call ended: the caller stayed silent after the nudge."
-            await worker.queue_frames([TTSSpeakFrame(cfg.goodbye_message), EndFrame()])
+            await worker.queue_frames([TTSSpeakFrame(phrases.get("goodbye_message")), EndFrame()])
 
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):
@@ -387,7 +411,7 @@ async def run_agent_call(
                 continue
             logger.warning(f"[{call_id}] Ending call: {reason}")
             metrics.end_reason = metrics.end_reason or f"Call ended: {reason}."
-            await worker.queue_frames([TTSSpeakFrame(cfg.goodbye_message), EndFrame()])
+            await worker.queue_frames([TTSSpeakFrame(phrases.get("goodbye_message")), EndFrame()])
             await asyncio.sleep(10)
             await worker.cancel()
             return
@@ -402,6 +426,7 @@ async def run_agent_call(
         call_error = call_error or public_error(str(e))
     finally:
         guard_task.cancel()
+        phrases.cancel()
         if greet_task:
             greet_task.cancel()
         metrics.finish()

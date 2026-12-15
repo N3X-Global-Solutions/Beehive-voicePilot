@@ -13,17 +13,48 @@ from pipecat.turns.user_start import ExternalUserTurnStartStrategy, VADUserTurnS
 from pipecat.turns.user_stop import ExternalUserTurnStopStrategy, SpeechTimeoutUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
+from websockets.protocol import State
+
 from app.agents.models import AgentConfig
 from app.core import config
 from app.providers import catalog
 from app.providers.gnani import LLM_BASE_URL as GNANI_LLM_BASE_URL
 from app.providers.gnani import GnaniSTTService, GnaniTTSService
-from app.providers.navana import NavanaSTTService, NavanaTTSService, stt_model
+from app.providers.navana import NavanaSTTService, NavanaTTSService, follow_model, stt_model
 from app.providers.plivo import PlivoTTSService
+from app.voice.language_follow import LanguagePlan, ReplyLanguageNote
 from app.voice.stt_preroll import PrerollSarvamRealtimeSTTService
 from app.voice.tts_text import tts_text_transform
 
 FAST_DEFAULT_END_OF_SPEECH_MS = 300
+
+
+class AgentSarvamLLMService(ReplyLanguageNote, SarvamLLMService):
+    """Sarvam's AI model, with the reply-language note when the agent follows the caller's language."""
+
+
+class AgentOpenAILLMService(ReplyLanguageNote, OpenAILLMService):
+    """An OpenAI-compatible AI model (Gnani), with the reply-language note."""
+
+
+class AgentSarvamTTSService(SarvamTTSService):
+    """Sarvam's streaming voice. Following the caller's language changes the speaker and language
+    mid-call: Sarvam takes a new config on the open socket. If the socket is down at that moment,
+    the settings are kept and sent when it reconnects (before the next sentence)."""
+
+    async def _update_settings(self, delta):
+        if self._websocket is None or self._websocket.state is not State.OPEN:
+            return await TTSService._update_settings(self, delta)
+        return await super()._update_settings(delta)
+
+
+def language_plan(cfg: AgentConfig) -> LanguagePlan:
+    """What following the caller's language may switch on this agent's calls."""
+    languages = cfg.follow_languages()
+    voices = {language: cfg.voice_for(language) for language in languages}
+    if cfg.stt_provider == "navana":
+        return LanguagePlan(languages, voices, stt_model=follow_model, initial_stt_model=stt_model(cfg.language, True))
+    return LanguagePlan(languages, voices)
 
 
 def missing_keys(cfg: AgentConfig) -> list[str]:
@@ -135,7 +166,7 @@ def make_tts(cfg: AgentConfig, sample_rate: int) -> TTSService:
             sample_rate=sample_rate,
             text_transforms=transforms,
         )
-    return SarvamTTSService(
+    return AgentSarvamTTSService(
         api_key=config.SARVAM_API_KEY,
         sample_rate=sample_rate,
         settings=SarvamTTSService.Settings(
@@ -152,7 +183,7 @@ def make_tts(cfg: AgentConfig, sample_rate: int) -> TTSService:
 def make_llm(cfg: AgentConfig) -> LLMService:
     model = catalog.part(cfg.llm_provider, "llm")["model"]
     if cfg.llm_provider == "gnani":
-        return OpenAILLMService(
+        return AgentOpenAILLMService(
             api_key=config.GNANI_API_KEY or "unset",  # calls without a key are refused before this
             base_url=GNANI_LLM_BASE_URL,
             settings=OpenAILLMService.Settings(
@@ -162,7 +193,7 @@ def make_llm(cfg: AgentConfig) -> LLMService:
                 extra={"reasoning_effort": "none"},  # Evon thinks by default: slow, and billed as output
             ),
         )
-    return SarvamLLMService(
+    return AgentSarvamLLMService(
         api_key=config.SARVAM_API_KEY,
         settings=SarvamLLMService.Settings(
             model=model,

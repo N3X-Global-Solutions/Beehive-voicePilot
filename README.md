@@ -273,7 +273,7 @@ The test client stays in the UI so you can inspect it. Add `--cleanup` to delete
 | 2 | Prompt | Text chat tab: ask in-scope and out-of-scope questions | Follows instructions and guardrails |
 | 3 | Greeting + basic call | Start browser call, ask 2–3 questions | Greeting plays at once; replies mostly green (< 1 s) |
 | 4 | Barge-in | Talk over the agent mid-sentence | Agent stops and listens |
-| 5 | Language | Enable auto-detect, switch to Hindi/Hinglish | Agent follows your language |
+| 5 | Language | Turn on *Follow the caller's language*; speak Hindi, then ask "talk in English" | Reply and voice switch on that turn; an explicit request sticks |
 | 6 | Silence | Stay silent | "Are you still there?" after the idle timeout, then goodbye + hang-up |
 | 7 | Tools | Add an HTTP tool pointing at any API you have | Agent calls it and speaks the result |
 | 8 | End call | Say "that's all, bye" | Goodbye message, call ends by itself |
@@ -357,13 +357,34 @@ Each call's avg / p50 / p95 / max latency, transcript, token/char/second usage a
 |---|---|
 | Greeting | Spoken immediately on connect (no LLM wait) |
 | Prompt / instructions | System prompt. Voice rules are appended automatically (short replies, no markdown, language rule, end-call rule) |
-| Language / auto-detect | STT language and reply language (`auto` lets the caller choose) |
+| Language / follow the caller | Primary language, and whether the agent follows the caller into other languages (see below) |
 | Voice / pace | Bulbul v4 Flash persona (222 voices, filtered by language) |
 | Temperature | Lower = more predictable |
 | Tools | `end_call` (agent can hang up), the knowledge base and calendar booking when set up, and the client's **custom tools** (Integrations → Custom tools, each with the agents that may use it). The agent calls them mid-conversation and speaks the result |
 | Limits | Max call length, silence nudge timeout, goodbye message |
 
 Saving an agent bumps its version. Each call records which version it used.
+
+### Following the caller's language
+
+With **Follow the caller's language** on (Voice tab), the agent starts in its primary language and then replies in the language the caller speaks or asks for. The language of each reply is decided in code, not left to the AI model (`app/voice/language.py`):
+
+- **Asked**: "talk in English", "हिंदी में बोलो", "தமிழ்ல பேசுங்க" switch at once and stick, even if the caller then mixes in other words. "I can't understand Hindi" moves away from Hindi.
+- **Spoken**: otherwise the agent follows the language of the caller's last clear sentence (three words or more). Short replies ("ok", "haan", a name) keep the current language. After an explicit request, two clear sentences in another language are needed to move.
+- **Not available**: a request for a language this provider pair can't speak keeps the current one, and the agent offers the ones it has.
+
+Each turn the decision reaches the AI model as a short note on the caller's latest message (the system prompt stays the same, so prompt caching keeps working), and the voice switches before the reply is spoken:
+
+| Voice provider | On a switch |
+|---|---|
+| Sarvam | Same connection, new language and speaker (the same persona where it exists in that language) |
+| Navana | Same voice: every Navana voice speaks every language. Speech recognition moves to that language's model (Hindi uses the Hinglish model; English keeps the current one) |
+| Gnani | v3 voices speak every language; v2.5 voices switch to one for that language |
+| Plivo | A voice for that language |
+
+*Voice in other languages* (Voice tab) sets the voice per language; *Automatic* picks the same speaker if the provider has them in that language, else one of the same gender. The goodbye, silence and retry messages are translated in the background the first time the call switches language, and the call log records each switch.
+
+Tests: `cd backend && .venv/bin/python -m unittest discover -s tests -t .` (no credits). Live check against the providers: `.venv/bin/python scripts/language_check.py --llm --compare --sarvam --navana` (a few rupees).
 
 ## 7. Deploying to a VPS (Hostinger, Docker)
 
