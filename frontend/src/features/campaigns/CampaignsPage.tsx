@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Navigate } from '@/app/routes'
 import { Icon } from '@/components/Icon'
-import { Badge, EmptyState, PageHead, Spinner } from '@/components/ui'
+import { CardGridSkeleton } from '@/components/Skeleton'
+import { Badge, EmptyState, PageHead } from '@/components/ui'
 import { api, type Campaign, type Client } from '@/lib/api'
 import { formatDate } from '@/lib/format'
 import { CAMPAIGN_STATUS, daysLabel, progressOf, windowLabel } from '@/lib/leads'
@@ -68,9 +69,7 @@ export function CampaignsPage({ clients, navigate, campaignId }: { clients: Clie
         </div>
       )}
       {!list ? (
-        <div className="splash" style={{ minHeight: 240 }}>
-          <Spinner />
-        </div>
+        <CardGridSkeleton count={4} label="Loading campaigns" />
       ) : list.length === 0 ? (
         <div className="card">
           <EmptyState

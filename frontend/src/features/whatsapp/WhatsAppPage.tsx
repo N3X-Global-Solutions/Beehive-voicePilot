@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Navigate } from '@/app/routes'
 import { Icon } from '@/components/Icon'
+import { ListSkeleton, Loading, Skeleton, TableSkeleton, type SkelColumn } from '@/components/Skeleton'
 import { Badge, EmptyState, PageHead, Spinner } from '@/components/ui'
 import { api, type Client, type WhatsAppMessage, type WhatsAppMessageStatus, type WhatsAppOverview, type WhatsAppTemplate } from '@/lib/api'
 import { formatDate, timeAgo } from '@/lib/format'
@@ -16,6 +17,16 @@ const FILTERS: { id: WhatsAppMessageStatus | ''; label: string }[] = [
 ]
 
 /** WhatsApp: the client's own WhatsApp Business number, its templates, and the messages sent after campaign calls. */
+// The message log's columns, for its loading placeholder.
+const MESSAGE_COLUMNS: SkelColumn[] = [
+  { label: 'To', cell: 'two' },
+  { label: 'After', cell: 'text' },
+  { label: 'Template', cell: 'text' },
+  { label: 'Status', cell: 'pill' },
+  { label: 'When', cell: 'text' },
+  { cell: 'none' },
+]
+
 export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigate: Navigate }) {
   const client = clients[0] // client logins only: their own client
   const clientId = client?.id
@@ -137,9 +148,28 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
       )}
 
       {!data ? (
-        <div className="splash" style={{ minHeight: 240 }}>
-          <Spinner />
-        </div>
+        <Loading label="Loading WhatsApp">
+          <div className="row-2-1 kb-layout">
+            <div className="card">
+              <div className="card-head">
+                <span className="skel-stack grow">
+                  <Skeleton w={150} h={13} />
+                  <Skeleton w={200} h={10} />
+                </span>
+              </div>
+              <ListSkeleton rows={4} label="" />
+            </div>
+            <div className="card">
+              <div className="card-head">
+                <Skeleton w={120} h={13} />
+              </div>
+              <ListSkeleton rows={3} icon={false} label="" />
+            </div>
+          </div>
+          <div className="card">
+            <TableSkeleton label="" columns={MESSAGE_COLUMNS} />
+          </div>
+        </Loading>
       ) : !account ? (
         <div className="card">
           <EmptyState
@@ -282,9 +312,7 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
               </div>
             </div>
             {!messages ? (
-              <div className="splash" style={{ minHeight: 160 }}>
-                <Spinner />
-              </div>
+              <TableSkeleton label="Loading messages" columns={MESSAGE_COLUMNS} rows={5} />
             ) : messages.length === 0 ? (
               <EmptyState icon="chat" tone="gray" title={filter ? 'No messages here' : 'No messages yet'}>
                 {filter ? 'Try another filter.' : 'Messages appear here once a campaign with WhatsApp follow-ups finishes calls.'}

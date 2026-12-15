@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Navigate } from '@/app/routes'
 import { Icon } from '@/components/Icon'
-import { Spinner } from '@/components/ui'
+import { Loading, Skeleton } from '@/components/Skeleton'
 import { api, type WhatsAppChoices, type WhatsAppOverview, type WhatsAppTrigger, type WhatsAppWhen } from '@/lib/api'
 import { templateLabel } from '@/lib/whatsapp'
 
@@ -32,7 +32,16 @@ export function WhatsAppFollowUps({
   }, [clientId])
 
   if (error) return <p className="error-text small">{error}</p>
-  if (!data) return <Spinner />
+  if (!data) {
+    return (
+      <Loading label="Loading WhatsApp follow-ups" className="skel-stack" style={{ width: '100%', gap: 10 }}>
+        <Skeleton w="45%" h={13} />
+        <Skeleton h={36} r={8} />
+        <Skeleton h={36} r={8} />
+        <Skeleton w="70%" h={10} />
+      </Loading>
+    )
+  }
   if (!data.account) {
     return (
       <div className="inline-alert">

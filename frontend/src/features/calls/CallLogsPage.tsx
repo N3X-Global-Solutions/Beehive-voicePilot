@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSession } from '@/app/session'
 import { Icon } from '@/components/Icon'
+import { Skeleton } from '@/components/Skeleton'
 import { EmptyState, PageHead } from '@/components/ui'
 import { api, type CallSession, type Client } from '@/lib/api'
 import { CallDetailsModal } from './CallDetailsModal'
@@ -101,7 +102,7 @@ export function CallLogsPage({
             ))}
           </select>
           <span className="muted small" style={{ marginLeft: 'auto' }}>
-            {shown.length} of {calls?.length ?? 0}
+            {calls ? `${shown.length} of ${calls.length}` : <Skeleton w={56} h={10} />}
           </span>
         </div>
         {calls && calls.length === 0 ? (
@@ -113,7 +114,7 @@ export function CallLogsPage({
             Try a different search or filter.
           </EmptyState>
         ) : (
-          <CallTable calls={shown} agents={agents} onOpenAgent={onOpenAgent} />
+          <CallTable calls={calls ? shown : null} agents={agents} onOpenAgent={onOpenAgent} loadingRows={10} />
         )}
       </div>
     </>

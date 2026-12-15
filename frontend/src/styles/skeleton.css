@@ -1,0 +1,116 @@
+/* Loading placeholders (components/Skeleton.tsx): grey bars in the shape of the content, with a
+   soft shine passing over them. base.css stops the shine for reduced-motion users. */
+
+:root {
+  --skel-base: var(--border);
+  --skel-shine: rgba(255, 255, 255, 0.7);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --skel-shine: rgba(255, 255, 255, 0.06);
+  }
+}
+
+:root[data-theme='dark'] {
+  --skel-shine: rgba(255, 255, 255, 0.06);
+}
+
+.skel {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--skel-base);
+}
+
+.skel.circle {
+  border-radius: 50%;
+}
+
+.skel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, var(--skel-shine), transparent);
+  animation: skel-shine 1.5s ease-in-out infinite;
+}
+
+@keyframes skel-shine {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.skel-stack {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  vertical-align: middle;
+}
+
+.skel-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  vertical-align: middle;
+}
+
+/* Placeholder rows keep the height of real rows, so nothing jumps when the data arrives. */
+.skel-rows td {
+  height: 50px;
+}
+
+table.compact .skel-rows td {
+  height: 44px;
+}
+
+.skel-rows tr:hover td {
+  background: none;
+}
+
+.skel-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex: 1;
+  min-height: 150px;
+  padding-bottom: 27px; /* where the date labels sit */
+}
+
+.skel-chart .skel {
+  flex: 1 1 0;
+  border-radius: 4px 4px 0 0;
+}
+
+.skel-list-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+}
+
+/* A loading card looks like a card but isn't clickable. */
+.skel-card,
+.skel-card:hover {
+  cursor: default;
+  border-color: var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
