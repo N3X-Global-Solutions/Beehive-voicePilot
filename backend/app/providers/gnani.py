@@ -211,17 +211,37 @@ class GnaniTTSService(TTSService):
             settings=TTSSettings(model=entry["model"], voice=entry["name"], language=language),
             **kwargs,
         )
+        self._auto = auto_detect
+        self._pace = pace
+        self._entry = entry
+        self._use_voice(entry, language)
+        self._client: httpx.AsyncClient | None = None
+
+    def _use_voice(self, entry: dict, language: str) -> None:
         if entry.get("hinglish"):
             self._language = "hi-en"
-        elif auto_detect and entry["model"] == GNANI_TTS_V3:
+        elif self._auto and entry["model"] == GNANI_TTS_V3:
             self._language = "auto"
         else:
             self._language = language
-        self._speed = _speed(entry["model"], pace)
-        self._client: httpx.AsyncClient | None = None
+        self._speed = _speed(entry["model"], self._pace)
 
     def can_generate_metrics(self) -> bool:
         return True
+
+    async def _update_settings(self, delta: TTSSettings) -> dict:
+        """Following the caller's language: the switch names a voice by id ("v2:Kaveri"); Timbre takes
+        its name and model. v3 voices speak every language ("auto"); a v2.5 voice speaks its own."""
+        entry = find_voice("gnani", str(delta.voice)) if isinstance(delta.voice, str) else None
+        if entry is not None:
+            delta.voice = entry["name"]
+            delta.model = entry["model"]
+        changed = await super()._update_settings(delta)
+        if entry is not None:
+            self._entry = entry
+        if entry is not None or "language" in changed:
+            self._use_voice(self._entry, str(self._settings.language))
+        return changed
 
     async def stop(self, frame: EndFrame):
         await super().stop(frame)

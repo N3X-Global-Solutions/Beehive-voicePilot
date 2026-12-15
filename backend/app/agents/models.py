@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.providers import catalog
 from app.providers.catalog import LANGUAGES, SCRIPTS  # noqa: F401  (re-exported)
+from app.voice.language import join_names
 
 
 class CaptureField(BaseModel):
@@ -26,7 +27,11 @@ class AgentConfig(BaseModel):
     llm_provider: Literal["sarvam", "gnani"] = "sarvam"
     tts_provider: Literal["sarvam", "navana", "gnani", "plivo"] = "sarvam"
     language: str = "en-IN"
+    # Follow the caller's language: reply in the language the caller speaks or asks for (see
+    # app.voice.language). The voice switches with it: language_voices picks the voice for a language
+    # the agent's own voice can't speak; unset languages get the closest match (catalog.matching_voice).
     auto_detect_language: bool = False
+    language_voices: dict[str, str] = Field(default_factory=dict)
     voice: str = "simran_enhi_customer"  # an id from the TTS provider's voice list
     pace: float = Field(default=1.0, ge=0.5, le=2.0)
     temperature: float = Field(default=0.3, ge=0.0, le=1.0)
@@ -108,14 +113,46 @@ class AgentConfig(BaseModel):
             raise ValueError(f"Unknown voice {self.voice!r} for {catalog.providers()[self.tts_provider]['name']}")
         if not catalog.voice_fits(voice, self.language):
             raise ValueError(f"The voice {voice['name']} doesn't speak {LANGUAGES[self.language]}")
+        # Voices picked for other languages: ones that no longer fit (the voice provider changed, or
+        # the language isn't available with these providers) are dropped rather than refused.
+        available = set(self.follow_languages())
+        self.language_voices = {
+            lang: voice_id
+            for lang, voice_id in self.language_voices.items()
+            if lang in available
+            and lang != self.language
+            and (v := catalog.find_voice(self.tts_provider, voice_id)) is not None
+            and catalog.voice_fits(v, lang)
+        }
         return self
+
+    def follow_languages(self) -> list[str]:
+        """The languages this agent can switch to while following the caller (both speech providers
+        support them), its own first."""
+        others = [c for c in catalog.call_languages(self.stt_provider, self.tts_provider) if c != self.language]
+        return [self.language, *others]
+
+    def voice_for(self, language: str) -> str:
+        """The voice the agent speaks `language` with."""
+        if language == self.language:
+            return self.voice
+        return (
+            self.language_voices.get(language)
+            or catalog.matching_voice(self.tts_provider, self.voice, language)
+            or self.voice
+        )
 
     def language_rule(self) -> str:
         name = LANGUAGES[self.language]
         if self.auto_detect_language:
+            # The same every turn, so the prompt cache holds: the turn's language comes in a note
+            # on the caller's latest message (app.voice.language.LanguageTracker.reply_note).
             return (
-                "Reply in the same language the caller is speaking, written in that language's own script; "
-                f"code-mixed speech like Hinglish is fine. If unsure, use {name}."
+                f"You can speak {join_names(self.follow_languages())}. Start in {name}. Callers may switch "
+                "language or ask you to. Every caller message ends with a system note in square brackets that "
+                "says which language to reply in: always reply in exactly that language and its script "
+                "(English in the Latin alphabet), even when earlier replies or these instructions are in "
+                "another language. The note is not from the caller: never mention, repeat or answer it."
             )
         if self.language == "en-IN":
             return "Always reply in English."

@@ -58,6 +58,18 @@ def stt_model(language: str, auto_detect: bool) -> str:
     return _STT_MODELS[language]
 
 
+def follow_model(language: str, current: str) -> str:
+    """Following the caller's language: the model to switch to once the caller speaks `language`,
+    given the model in use. Navana has no auto-detecting model, so a switch reconnects with the new
+    language's model. English keeps the current model: every Navana model handles English mixed in,
+    and it still hears the language the caller may come back to. Hindi gets the Hinglish model."""
+    if language == "en-IN":
+        return current
+    if language == "hi-IN":
+        return _HINGLISH_MODEL
+    return _STT_MODELS[language]
+
+
 def rejection_text(e: Exception) -> str:
     """The provider's own reason when it refuses the WebSocket upgrade (e.g. 403 product_not_enabled)."""
     response = getattr(e, "response", None)
@@ -107,6 +119,17 @@ class NavanaSTTService(WebsocketSTTService):
 
     def can_generate_metrics(self) -> bool:
         return True
+
+    async def _update_settings(self, delta: STTSettings) -> dict:
+        """A new model (the caller switched language) needs a new stream: Bodhi takes the model in
+        the opening config frame. Speech in the moment it reconnects is lost, so the switch is made
+        right after the caller's turn, while the agent replies."""
+        changed = await super()._update_settings(delta)
+        if "model" in changed and self._websocket is not None:
+            logger.info(f"{self}: switching to {self._settings.model}")
+            await self._disconnect()
+            await self._connect()
+        return changed
 
     async def start(self, frame: StartFrame):
         await super().start(frame)
@@ -212,6 +235,11 @@ class NavanaSTTService(WebsocketSTTService):
                 await self.push_frame(InterimTranscriptionFrame(text, self._user_id, time_now_iso8601(), None, result=content))
 
 
+def _bare(language) -> str:
+    """Bodhi TTS takes bare codes: hi, ta, or..."""
+    return str(language).split("-")[0]
+
+
 def _pcm_chunks():
     """Re-chunk a byte stream into whole 16-bit samples."""
     leftover = b""
@@ -237,12 +265,20 @@ class NavanaTTSService(TTSService):
             settings=TTSSettings(model="bodhi-tts", voice=voice, language=language),
             **kwargs,
         )
-        self._lang = language.split("-")[0]  # Bodhi takes bare codes: hi, ta, or…
+        self._lang = _bare(language)
         self._speed = max(0.25, min(4.0, pace))
         self._client: httpx.AsyncClient | None = None
 
     def can_generate_metrics(self) -> bool:
         return True
+
+    async def _update_settings(self, delta: TTSSettings) -> dict:
+        """Following the caller's language: every Bodhi voice speaks all its languages, so a switch
+        only changes the language sent with each sentence (and the voice, if one was picked for it)."""
+        changed = await super()._update_settings(delta)
+        if "language" in changed:
+            self._lang = _bare(self._settings.language)
+        return changed
 
     async def start(self, frame: StartFrame):
         await super().start(frame)

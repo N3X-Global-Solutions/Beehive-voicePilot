@@ -10,6 +10,7 @@ import {
   callLanguages,
   defaultVoice,
   hasFeature,
+  matchingVoice,
   partPriceSource,
   partPriceText,
   providerName,
@@ -80,13 +81,27 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
     const stillValid = catalog.voices.some((v) => v.provider === value.tts_provider && v.id === value.voice && voiceFits(v, language))
     // A language with no voices of its own (Sarvam Malayalam) falls back to a cross-language voice.
     const firstVoice = defaultVoice(catalog, value.tts_provider, language) ?? value.voice
-    const next = { ...value, language, voice: stillValid ? value.voice : firstVoice }
+    // The primary language always speaks with the main voice, so drop a voice chosen for it as a switch target.
+    const { [language]: _primary, ...languageVoices } = value.language_voices ?? {}
+    const next = { ...value, language, voice: stillValid ? value.voice : firstVoice, language_voices: languageVoices }
     onChange(next)
     latest.current = next
     if (language !== 'en-IN' && PHRASES.some((k) => looksEnglish(next[k]))) void translatePhrases(language)
   }
 
   const languageName = catalog.languages[value.language]
+
+  // While following the caller: the voice for each other language. The main voice covers the
+  // languages it speaks itself (Navana, Gnani v3); the others get a voice of their own.
+  const mainVoice = catalog.voices.find((v) => v.provider === value.tts_provider && v.id === value.voice)
+  const otherLanguages = languages.filter((code) => code !== value.language)
+  const pickLanguages = otherLanguages.filter((code) => !mainVoice || !voiceFits(mainVoice, code) || value.language_voices?.[code])
+  const ownVoiceLanguages = otherLanguages.filter((code) => !pickLanguages.includes(code))
+  const setLanguageVoice = (code: string, id: string) => {
+    const { [code]: _old, ...rest } = value.language_voices ?? {}
+    set('language_voices', id ? { ...rest, [code]: id } : rest)
+  }
+  const voiceLabel = (v: { name: string; style: string; group: string }) => `${v.name} · ${v.style}${v.group === 'Hindi-English Code-Mixed' ? ' (Hinglish)' : ''}`
 
   const translateAlert = (englishPhrases || translating) && (
     <div className="inline-alert">
@@ -228,7 +243,7 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
               checked={value.auto_detect_language}
               onChange={(v) => set('auto_detect_language', v)}
               label="Follow the caller's language"
-              hint={`Reply in whatever language the caller speaks, instead of always ${languageName}.`}
+              hint={`Start in ${languageName}, then reply in the language the caller speaks or asks for, and switch the voice with it.`}
             />
           </div>
           {translateAlert}
@@ -268,6 +283,46 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
             <input type="range" min={0.5} max={2} step={0.05} value={value.pace} onChange={(e) => set('pace', Number(e.target.value))} />
           </Field>
         </Section>
+        {value.auto_detect_language && otherLanguages.length > 0 && (
+          <Section
+            icon="globe"
+            title="Voice in other languages"
+            description={`When the caller switches language, the agent speaks it with these voices. Automatic picks the same speaker if ${
+              isAdmin ? ttsName : 'the voice service'
+            } has them in that language, else one of the same gender.`}
+          >
+            {ownVoiceLanguages.length > 0 && (
+              <p className="muted small wide">
+                {mainVoice?.name} speaks {ownVoiceLanguages.length === otherLanguages.length ? 'every language here' : ownVoiceLanguages.map((code) => catalog.languages[code]).join(', ')} itself, so
+                the agent keeps its voice when it switches{ownVoiceLanguages.length === otherLanguages.length ? '' : ' to those'}.
+              </p>
+            )}
+            {pickLanguages.map((code) => {
+              const options = voicesFor(catalog, value.tts_provider, code)
+              const chosen = value.language_voices?.[code]
+              const automatic = matchingVoice(catalog, value.tts_provider, value.voice, code)
+              const groups = [...new Set(options.map((v) => v.group))]
+              return (
+                <Field key={code} label={catalog.languages[code]}>
+                  <select value={chosen && options.some((v) => v.id === chosen) ? chosen : ''} onChange={(e) => setLanguageVoice(code, e.target.value)}>
+                    <option value="">Automatic{automatic ? `: ${voiceLabel(automatic)}` : ''}</option>
+                    {groups.map((group) => (
+                      <optgroup key={group} label={group}>
+                        {options
+                          .filter((v) => v.group === group)
+                          .map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {voiceLabel(v)}
+                            </option>
+                          ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </Field>
+              )
+            })}
+          </Section>
+        )}
       </>
     )
   }

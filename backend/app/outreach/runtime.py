@@ -47,6 +47,10 @@ def prepare_call(db: Session, agent: Agent, cfg: AgentConfig, lead: Lead | None 
     sections = [cfg.system_prompt()]
     if lead is not None and (about := _about(lead, direction)):
         sections.append(about)
+    elif direction == "outbound":
+        # Without this, a call to a number with no lead record left the model guessing, and it told
+        # a caller "you contacted us" on a call the agent had placed.
+        sections.append("You are calling this person (an outbound call): they did not call you.")
     knowledge = knowledge_for(docs_for_agent(db, agent))
     if knowledge.prompt:
         sections.append(knowledge.prompt)

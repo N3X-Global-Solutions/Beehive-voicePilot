@@ -12,6 +12,7 @@ where each default came from, so the UI can flag the ones you should confirm:
 """
 
 import json
+import re
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -370,6 +371,42 @@ def default_voice(provider: str, language: str) -> str | None:
     own = [v for v in voices(provider) if v["language"] == language]
     fits = own or [v for v in voices(provider) if voice_fits(v, language)]
     return fits[0]["id"] if fits else None
+
+
+# Sarvam personas say what they're for, not who they are: these suit a phone agent best.
+_AGENT_STYLES = ("conversational", "conversation", "customer", "companion", "assistant")
+
+
+def _gender(voice: dict) -> str | None:
+    style = str(voice.get("style", "")).lower()
+    return "female" if "female" in style else "male" if re.search(r"\bmale\b", style) else None
+
+
+def matching_voice(provider: str, voice_id: str, language: str) -> str | None:
+    """The voice to speak `language` with when the agent's own voice (`voice_id`) can't: the same
+    speaker if the provider has them in that language, else one of the same gender, else one in the
+    same style, else one suited to calls. The agent's own voice if it speaks the language.
+    Mirrored in the UI (frontend/src/lib/providers.ts, matchingVoice): keep the two in step."""
+    main = find_voice(provider, voice_id)
+    if main is not None and voice_fits(main, language):
+        return voice_id
+    own = [v for v in voices(provider) if v["language"] == language]
+    pool = own or [v for v in voices(provider) if voice_fits(v, language)]
+    if not pool:
+        return None
+    if main is None:
+        return pool[0]["id"]
+    gender = _gender(main)
+
+    def score(v: dict) -> tuple[bool, bool, bool, bool]:
+        return (
+            v["name"].lower() == main["name"].lower(),
+            gender is not None and _gender(v) == gender,
+            v.get("style") == main.get("style"),
+            any(s in str(v.get("style", "")) for s in _AGENT_STYLES),
+        )
+
+    return max(pool, key=score)["id"]  # max keeps the first of equals: catalogue order breaks ties
 
 
 def call_languages(stt: str, tts: str) -> list[str]:

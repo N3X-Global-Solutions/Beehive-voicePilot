@@ -67,12 +67,26 @@ class PlivoTTSService(TTSService):
         )
         # Following the caller's language: let Plivo read each sentence in the language it is
         # written in. Otherwise the voice's own language code (en-IN, hi, ta...).
+        self._auto = auto_detect
         self._language = "auto" if auto_detect else entry["api_language"]
         self._pace = round(max(PACE_RANGE[0], min(PACE_RANGE[1], pace)), 2)
         self._client: httpx.AsyncClient | None = None
 
     def can_generate_metrics(self) -> bool:
         return True
+
+    async def _update_settings(self, delta: TTSSettings) -> dict:
+        """Following the caller's language: each Koyal voice speaks one language, so a switch changes
+        the voice to one for the new language (the language itself stays "auto")."""
+        changed = await super()._update_settings(delta)
+        if "voice" in changed:
+            entry = find_voice("plivo", str(self._settings.voice))
+            if entry is None:
+                logger.warning(f"{self}: unknown voice {self._settings.voice!r}, keeping the previous one")
+                self._settings.voice = changed["voice"]
+            elif not self._auto:
+                self._language = entry["api_language"]
+        return changed
 
     async def stop(self, frame: EndFrame):
         await super().stop(frame)
