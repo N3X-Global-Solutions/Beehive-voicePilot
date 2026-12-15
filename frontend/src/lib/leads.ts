@@ -1,4 +1,4 @@
-import type { Campaign, CampaignEntry, CampaignStatus, EntryStatus, LeadOutcome, LeadSource, LeadStatus } from './api'
+import type { CallOutcome, Campaign, CampaignEntry, CampaignStatus, EntryStatus, LeadSource, LeadStatus } from './api'
 import type { Tone } from './colors'
 
 export const LEAD_STATUS: Record<LeadStatus, { label: string; tone: Tone; hint: string }> = {
@@ -11,13 +11,14 @@ export const LEAD_STATUS: Record<LeadStatus, { label: string; tone: Tone; hint: 
   unreachable: { label: 'Unreachable', tone: 'red', hint: 'Every campaign attempt went unanswered' },
 }
 
-export const OUTCOME: Record<LeadOutcome, { label: string; tone: Tone }> = {
+export const OUTCOME: Record<CallOutcome, { label: string; tone: Tone }> = {
   interested: { label: 'Interested', tone: 'green' },
   callback: { label: 'Call back', tone: 'blue' },
   not_interested: { label: 'Not interested', tone: 'gray' },
   no_decision: { label: 'No decision', tone: 'gray' },
   wrong_number: { label: 'Wrong number', tone: 'amber' },
   do_not_call: { label: 'Do not call', tone: 'red' },
+  voicemail: { label: 'Voicemail', tone: 'gray' },
 }
 
 export const SOURCE: Record<LeadSource, string> = {
