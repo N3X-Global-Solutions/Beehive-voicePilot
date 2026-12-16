@@ -1,36 +1,42 @@
 import { useState } from 'react'
 import { Modal } from '@/components/Modal'
-import { Field, IconChip, Spinner, Toggle } from '@/components/ui'
-import { api, type WhatsAppAccount, type WhatsAppOverview } from '@/lib/api'
+import { CopyField, Field, IconChip, Spinner, Toggle } from '@/components/ui'
+import { api, type WhatsAppAccount, type WhatsAppOverview, type WhatsAppWebhook } from '@/lib/api'
 
 const ID = /^\d{5,30}$/
+const SECRET = /^\S{16,200}$/
 
 /** Connect the client's WhatsApp Business number (Meta's WhatsApp Cloud API), or change the connection. */
 export function ConnectModal({
   clientId,
   account,
+  webhook,
   onClose,
   onSaved,
 }: {
   clientId: string
   account: WhatsAppAccount | null
+  webhook: WhatsAppWebhook
   onClose: () => void
   onSaved: (overview: WhatsAppOverview) => void
 }) {
   const [waba, setWaba] = useState(account?.business_account_id ?? '')
   const [phoneId, setPhoneId] = useState(account?.phone_number_id ?? '')
   const [token, setToken] = useState('')
+  const [appSecret, setAppSecret] = useState('')
   const [enabled, setEnabled] = useState(account?.enabled ?? true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  const valid = ID.test(waba.trim()) && ID.test(phoneId.trim()) && (token.trim().length >= 20 || (!!account?.token_set && !token.trim()))
+  const valid =
+    ID.test(waba.trim()) && ID.test(phoneId.trim()) && (token.trim().length >= 20 || (!!account?.token_set && !token.trim())) && (!appSecret.trim() || SECRET.test(appSecret.trim()))
+  const webhookUrl = webhook.url || `${window.location.origin}${webhook.path}`
 
   const save = async () => {
     setSaving(true)
     setError('')
     try {
-      onSaved(await api.saveWhatsApp(clientId, { business_account_id: waba.trim(), phone_number_id: phoneId.trim(), access_token: token.trim(), enabled }))
+      onSaved(await api.saveWhatsApp(clientId, { business_account_id: waba.trim(), phone_number_id: phoneId.trim(), access_token: token.trim(), app_secret: appSecret.trim(), enabled }))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setSaving(false)
@@ -94,6 +100,52 @@ export function ConnectModal({
             spellCheck={false}
           />
         </Field>
+        <section className="wa-reports" aria-labelledby="wa-reports-title">
+          <h4 className="wa-reports-title" id="wa-reports-title">
+            Delivery reports <span className="muted small">(optional)</span>
+          </h4>
+          <p className="muted small">
+            See which messages were delivered and read, and which ones WhatsApp held back (people who get too many marketing messages). Each Meta app has one webhook, so if another system
+            already uses your app&apos;s webhook, create a second app for VoicePilot in the same business. It can use the same number.
+          </p>
+          <ol className="int-steps">
+            <li>
+              In that app, open <b>WhatsApp → Configuration → Webhook</b>, paste the two values below and click <b>Verify and save</b>. Then subscribe to the <code className="var-chip">messages</code> field.
+            </li>
+            <li>
+              Paste the same app&apos;s <b>App secret</b> (<b>App settings → Basic</b>) here. The access token above must come from this app too. VoicePilot checks the secret and turns on the webhook for
+              your WhatsApp account.
+            </li>
+            <li>
+              Switch the app to <b>Live</b>. In Development mode, Meta sends only test events.
+            </li>
+          </ol>
+          <div className="field">
+            <span className="field-label">Callback URL</span>
+            <CopyField value={webhookUrl} />
+          </div>
+          <div className="field">
+            <span className="field-label">Verify token</span>
+            <CopyField value={webhook.verify_token} />
+          </div>
+          <Field
+            label="App secret"
+            hint={
+              account?.delivery_reports
+                ? 'Saved: delivery reports are on. Leave empty to keep it, or paste a new one to replace it.'
+                : "Stored encrypted. It is only used to check that delivery reports really come from Meta."
+            }
+          >
+            <input
+              type="password"
+              value={appSecret}
+              onChange={(e) => setAppSecret(e.target.value)}
+              placeholder={account?.delivery_reports ? 'Keep the saved App secret' : 'e.g. 3f9c…'}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </Field>
+        </section>
         {account && (
           <Toggle
             checked={enabled}

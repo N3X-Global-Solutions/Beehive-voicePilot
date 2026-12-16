@@ -53,6 +53,9 @@ PUBLIC_API_PATHS = {
     "/api/integrations/slack/callback",
     # HubSpot webhooks: checked by HubSpot's request signature (the app's client secret).
     "/api/integrations/hubspot/webhook",
+    # WhatsApp delivery reports from Meta: the verify token once, then each event's signature (the
+    # client's Meta App secret).
+    "/api/integrations/whatsapp/webhook",
     # Slack buttons, /voicepilot and events: checked by Slack's request signature (the signing secret).
     "/api/integrations/slack/interactive",
     "/api/integrations/slack/commands",

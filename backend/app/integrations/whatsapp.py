@@ -15,13 +15,19 @@ leads, and only for real phone calls. A worker (run_forever, started in app.main
 seconds, retrying when Meta is busy. "Not answered" goes either after the first missed call or
 only once the campaign has used every try on the lead, as the campaign chooses.
 
-"Sent" means Meta accepted the message. Delivery and read receipts, and numbers that turn out not to
-be on WhatsApp, come through Meta's webhooks, which this doesn't subscribe to yet.
+"Sent" means Meta accepted the message. Whether it was then delivered or read, or why it couldn't be
+(e.g. 131049: WhatsApp held back a marketing message for someone who gets too many), comes later
+through Meta's webhook (handle_webhook). For that, the client points its Meta app's webhook at
+WEBHOOK_PATH with verify_token(), and saves the app's App secret here: every event must be signed
+with it. See docs/whatsapp-marketing-message-limits.md.
 """
 
 import asyncio
+import hashlib
+import hmac
+import json
 import re
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from loguru import logger
@@ -30,7 +36,7 @@ from sqlmodel import Session, select
 
 from app.core import config, crypto
 from app.core.db import CallSession, Campaign, Client, Lead, WhatsAppAccount, WhatsAppMessage, engine
-from app.outreach.leads import lead_variables, now, render
+from app.outreach.leads import aware, lead_variables, now, render
 
 GRAPH = f"https://graph.facebook.com/{config.WHATSAPP_GRAPH_VERSION}"
 TIMEOUT_SECS = 15
@@ -64,6 +70,9 @@ FRIENDLY = {
     131031: "Meta has locked or restricted this WhatsApp Business account.",
     131042: "Meta refused it because of a payment problem on the WhatsApp Business account. Check its payment method in Meta Business Suite.",
     131047: "More than 24 hours have passed since the person last wrote to you, so only a template can be sent.",
+    131049: "WhatsApp held this back, so it wasn't delivered: the person gets a lot of marketing messages and hasn't been reading them (or has a US number). Wait at least 24 hours before sending it again.",
+    131050: "The person has turned off marketing messages from your business on WhatsApp. Don't send them marketing templates.",
+    130472: "WhatsApp held this back: the person's number is part of a Meta experiment that limits marketing messages.",
     131051: "Meta doesn't support this message type.",
     132001: "This template doesn't exist in that language, or Meta hasn't approved it. Refresh templates on the WhatsApp page.",
     132007: "The template's content breaks one of Meta's policies.",
@@ -73,6 +82,9 @@ FRIENDLY = {
     368: "Meta has temporarily blocked this account for policy violations.",
 }
 RETRY_DELAYS = (60, 300, 1800, 7200)  # 1 min, 5 min, 30 min, 2 h; then failed
+# Reported later by the webhook: how long Meta asks us to wait before sending again (None: don't).
+WAIT_BEFORE_RESEND: dict[int, timedelta | None] = {131049: timedelta(hours=24), 131050: None}
+WEBHOOK_PATH = "/api/integrations/whatsapp/webhook"
 POLL_SECS = 15  # the worker also wakes as soon as a message is queued
 BATCH = 50
 CONCURRENCY = 4
@@ -166,6 +178,126 @@ def token_of(account: WhatsAppAccount) -> str:
 
 def connection(db: Session, client_id: str) -> WhatsAppAccount | None:
     return db.exec(select(WhatsAppAccount).where(WhatsAppAccount.client_id == client_id)).first()
+
+
+# ---------------------------------------------------------------- delivery reports (Meta's webhook)
+
+
+def webhook_url() -> str:
+    """Where the client's Meta app sends webhooks: "" when this server's public address isn't set."""
+    base = config.PUBLIC_BASE_URL or config.OAUTH_REDIRECT_BASE
+    return f"{base}{WEBHOOK_PATH}" if base else ""
+
+
+def verify_token() -> str:
+    """What the client types as "Verify token" in its Meta app; Meta sends it back once, when the
+    webhook is saved. One for the whole workspace: each event is trusted by its signature instead."""
+    return crypto.derive("whatsapp-webhook-verify-token")[:32]
+
+
+def app_secret_of(account: WhatsAppAccount) -> str:
+    return crypto.decrypt(account.secrets).get("app_secret", "")
+
+
+async def enable_delivery_reports(business_account_id: str, phone_number_id: str, token: str, app_secret: str) -> None:
+    """Check that the App secret is the one of the app the token was made for, then subscribe that
+    app to the WhatsApp Business Account's webhooks. Other apps subscribed to it (another system on
+    the same number) keep theirs. Raises MetaError."""
+    proof = hmac.new(app_secret.encode(), token.encode(), hashlib.sha256).hexdigest()
+    try:
+        await graph("GET", phone_number_id, token, params={"fields": "id", "appsecret_proof": proof})
+    except MetaError as e:
+        if "appsecret" in str(e).lower():
+            raise MetaError(
+                "That App secret isn't the one of the app this access token was made for. Copy it from the same app: Meta for Developers → your app → App settings → Basic → App secret."
+            ) from e
+        raise
+    try:
+        await graph("POST", f"{business_account_id}/subscribed_apps", token)
+    except MetaError as e:
+        raise MetaError(f"Couldn't turn on delivery reports for this WhatsApp account: {e}", code=e.code) from e
+
+
+def valid_signature(body: bytes, signature: str, app_secret: str) -> bool:
+    """Meta signs each webhook: X-Hub-Signature-256 = "sha256=" + HMAC-SHA256(App secret, raw body)."""
+    if not app_secret or not signature.startswith("sha256="):
+        return False
+    expected = hmac.new(app_secret.encode(), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature.removeprefix("sha256="))
+
+
+def _when(value: object) -> datetime:
+    try:
+        return datetime.fromtimestamp(int(str(value)), tz=UTC)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return now()
+
+
+def _record_status(db: Session, client_ids: list[str], status: dict) -> None:
+    wamid, kind = str(status.get("id") or ""), str(status.get("status") or "")
+    if not wamid or kind not in ("delivered", "read", "failed"):
+        return  # "sent" we know already
+    message = db.exec(select(WhatsAppMessage).where(WhatsAppMessage.wa_message_id == wamid, WhatsAppMessage.client_id.in_(client_ids))).first()
+    if message is None or message.status != "sent":
+        return  # not ours (another system on the same number), or already failed / being sent again
+    at = _when(status.get("timestamp"))
+    if kind == "failed":
+        if message.delivered_at is not None:
+            return
+        errors = status.get("errors") if isinstance(status.get("errors"), list) else []
+        err = errors[0] if errors and isinstance(errors[0], dict) else {}
+        code = err.get("code") if isinstance(err.get("code"), int) else None
+        detail = str((err.get("error_data") or {}).get("details") or err.get("message") or err.get("title") or "")
+        text = FRIENDLY.get(code) if code is not None else None
+        if not text:
+            text = (detail or "WhatsApp couldn't deliver it.") + (f" (Meta error {code})" if code else "")
+        message.status, message.error, message.error_code, message.failed_at = "failed", text[:500], code, at
+    else:
+        message.delivered_at = message.delivered_at or at  # "read" can arrive before "delivered"
+        if kind == "read":
+            message.read_at = message.read_at or at
+    db.add(message)
+
+
+def handle_webhook(db: Session, body: bytes, signature: str) -> bool:
+    """Meta's webhook: record delivered / read / failed for the messages we sent. False (nothing
+    recorded) when the events are for a connected account but aren't signed with its App secret.
+    Events for numbers that aren't connected here are ignored. The caller commits."""
+    try:
+        data = json.loads(body or b"{}")
+    except ValueError:
+        return False
+    entries = [e for e in (data.get("entry") or []) if isinstance(e, dict)] if isinstance(data, dict) else []
+    wabas = {str(e.get("id")) for e in entries if e.get("id")}
+    accounts = db.exec(select(WhatsAppAccount).where(WhatsAppAccount.business_account_id.in_(wabas))).all() if wabas else []
+    if not accounts:
+        return True
+    trusted = [a for a in accounts if valid_signature(body, signature, app_secret_of(a))]
+    if not trusted:
+        return False
+    for entry in entries:
+        client_ids = [a.client_id for a in trusted if a.business_account_id == str(entry.get("id"))]
+        if not client_ids:
+            continue
+        for change in entry.get("changes") or []:
+            value = change.get("value") if isinstance(change, dict) and change.get("field") == "messages" else None
+            for status in (value or {}).get("statuses") or []:
+                if isinstance(status, dict):
+                    _record_status(db, client_ids, status)
+    return True
+
+
+def resend_blocked(message: WhatsAppMessage) -> str:
+    """Why this failed message shouldn't be sent again yet ("" if it may be)."""
+    if message.error_code not in WAIT_BEFORE_RESEND:
+        return ""
+    wait = WAIT_BEFORE_RESEND[message.error_code]
+    if wait is None:
+        return message.error or "WhatsApp won't deliver marketing messages to this person."
+    failed_at = aware(message.failed_at)
+    if failed_at and now() < failed_at + wait:
+        return f"WhatsApp held this back and asks to wait at least 24 hours before sending it again. Try after {(failed_at + wait).strftime('%d %b %H:%M')} UTC."
+    return ""
 
 
 # ---------------------------------------------------------------- templates and their variables
@@ -407,6 +539,7 @@ def account_out(account: WhatsAppAccount) -> dict:
     data = account.model_dump(exclude={"secrets", "templates", "template_params"})  # the token never leaves the server
     data["token_set"] = bool(token)
     data["token_hint"] = f"…{token[-4:]}" if len(token) > 16 else ""
+    data["delivery_reports"] = bool(app_secret_of(account))  # the App secret is saved: webhooks are trusted
     return data
 
 
@@ -422,9 +555,13 @@ def message_out(message: WhatsAppMessage, leads: dict[str, Lead], campaigns: dic
 
 def counts(db: Session, client_id: str = "", campaign_id: str = "") -> dict[str, int]:
     query = select(WhatsAppMessage.status, func.count()).group_by(WhatsAppMessage.status)
-    query = query.where(WhatsAppMessage.campaign_id == campaign_id) if campaign_id else query.where(WhatsAppMessage.client_id == client_id)
-    found = {status: n for status, n in db.exec(query).all()}
-    return {s: found.get(s, 0) for s in ("pending", "sent", "failed")}
+    scope = WhatsAppMessage.campaign_id == campaign_id if campaign_id else WhatsAppMessage.client_id == client_id
+    found = {status: n for status, n in db.exec(query.where(scope)).all()}
+    out = {s: found.get(s, 0) for s in ("pending", "sent", "failed")}
+    # Of the sent ones, what Meta's webhook confirmed (0 without delivery reports).
+    for key, column in (("delivered", WhatsAppMessage.delivered_at), ("read", WhatsAppMessage.read_at)):
+        out[key] = db.exec(select(func.count()).select_from(WhatsAppMessage).where(scope, WhatsAppMessage.status == "sent", column.is_not(None))).one()
+    return out
 
 
 # ---------------------------------------------------------------- sending
@@ -522,6 +659,8 @@ async def send_due() -> int:
 def resend(db: Session, message: WhatsAppMessage) -> None:
     """Try a failed message again. The caller commits."""
     message.status, message.attempts, message.next_at, message.error = "pending", 0, now(), ""
+    message.error_code, message.wa_message_id = None, ""  # a late report about the old copy mustn't touch this one
+    message.delivered_at = message.read_at = message.failed_at = None
     db.add(message)
     _wake_soon()
 

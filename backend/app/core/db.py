@@ -403,13 +403,19 @@ class WhatsAppMessage(SQLModel, table=True):
     # The template's filled-in components, exactly as sent to Meta.
     components: list = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     preview: str = ""  # the message body with its variables filled in, for the log
-    status: str = Field(default="pending", index=True)  # pending | sent | failed
+    # pending | sent (Meta accepted it) | failed (Meta refused it, or reported later that it couldn't deliver it)
+    status: str = Field(default="pending", index=True)
     attempts: int = 0
     next_at: datetime = Field(default_factory=_now, index=True)
-    wa_message_id: str = ""  # Meta's id for the sent message (wamid...)
+    wa_message_id: str = Field(default="", index=True)  # Meta's id for the sent message (wamid...)
     error: str = ""
+    error_code: int | None = None  # Meta's error code, e.g. 131049 (held back: per-user marketing limit)
     created_at: datetime = Field(default_factory=_now, index=True)
     sent_at: datetime | None = None
+    # From Meta's webhook (delivery reports), when the client's app sends them to us.
+    delivered_at: datetime | None = None
+    read_at: datetime | None = None
+    failed_at: datetime | None = None
 
 
 class UsageCharge(SQLModel, table=True):
@@ -462,6 +468,7 @@ def init_db() -> None:
         # create_all() doesn't add indexes to tables that already existed.
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_callsession_lead_id ON callsession (lead_id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_callsession_campaign_id ON callsession (campaign_id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_whatsappmessage_wa_message_id ON whatsappmessage (wa_message_id)"))
 
 
 def _add_missing_columns() -> None:

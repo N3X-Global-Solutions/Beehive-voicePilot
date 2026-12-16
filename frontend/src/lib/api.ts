@@ -382,7 +382,7 @@ export type Campaign = {
   next_window_at: string | null // running but outside calling hours: when calls resume
   stats: { by_status: Partial<Record<EntryStatus, number>>; outcomes: Partial<Record<CallOutcome, number>> }
   whatsapp: WhatsAppChoices // which template goes out after which call ending
-  whatsapp_stats: Record<WhatsAppMessageStatus, number>
+  whatsapp_stats: WhatsAppCounts
 }
 
 export type CampaignEntry = {
@@ -448,6 +448,7 @@ export type WhatsAppAccount = {
   templates_synced_at: string | null
   token_set: boolean
   token_hint: string // the token's last characters, e.g. "…a1b2"
+  delivery_reports: boolean // the Meta app's App secret is saved, so its webhook (delivered / read / failed) is trusted
   created_at: string
   updated_at: string
 }
@@ -479,16 +480,21 @@ export type WhatsAppTemplate = {
 }
 
 export type WhatsAppMessageStatus = 'pending' | 'sent' | 'failed'
+/** Messages by status, plus how many of the sent ones Meta's webhook confirmed delivered and read. */
+export type WhatsAppCounts = Record<WhatsAppMessageStatus, number> & { delivered?: number; read?: number }
+/** What the client pastes into its Meta app (WhatsApp → Configuration) for delivery reports. */
+export type WhatsAppWebhook = { url: string; path: string; verify_token: string }
 
 export type WhatsAppOverview = {
   account: WhatsAppAccount | null
   templates: WhatsAppTemplate[]
   triggers: { id: WhatsAppTrigger; label: string; hint: string }[]
   variables: string[]
-  counts: Record<WhatsAppMessageStatus, number>
+  counts: WhatsAppCounts
+  webhook: WhatsAppWebhook
 }
 
-export type WhatsAppAccountInput = { business_account_id: string; phone_number_id: string; access_token: string; enabled: boolean }
+export type WhatsAppAccountInput = { business_account_id: string; phone_number_id: string; access_token: string; app_secret: string; enabled: boolean }
 
 export type WhatsAppMessage = {
   id: string
@@ -508,8 +514,12 @@ export type WhatsAppMessage = {
   next_at: string
   wa_message_id: string
   error: string
+  error_code: number | null // e.g. 131049: WhatsApp held it back (per-user marketing limit)
   created_at: string
   sent_at: string | null
+  delivered_at: string | null // from Meta's webhook (delivery reports)
+  read_at: string | null
+  failed_at: string | null
 }
 
 export type KnowledgeDoc = {
@@ -803,7 +813,7 @@ export const api = {
   testWhatsApp: (clientId: string, name: string, language: string, phone: string) =>
     request<WhatsAppMessage>(`/api/clients/${clientId}/whatsapp/test`, { method: 'POST', body: JSON.stringify({ name, language, phone }) }),
   whatsappMessages: (clientId: string, status: WhatsAppMessageStatus | '' = '') =>
-    request<{ items: WhatsAppMessage[]; counts: Record<WhatsAppMessageStatus, number> }>(`/api/clients/${clientId}/whatsapp/messages${status ? `?status=${status}` : ''}`),
+    request<{ items: WhatsAppMessage[]; counts: WhatsAppCounts }>(`/api/clients/${clientId}/whatsapp/messages${status ? `?status=${status}` : ''}`),
   resendWhatsApp: (id: string) => request<WhatsAppMessage>(`/api/whatsapp-messages/${id}/resend`, { method: 'POST' }),
   knowledge: (clientId: string) => request<KnowledgeList>(`/api/knowledge?client_id=${encodeURIComponent(clientId)}`),
   knowledgeDoc: (id: string) => request<KnowledgeDoc>(`/api/knowledge/${id}`),

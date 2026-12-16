@@ -5,6 +5,8 @@ A Fernet key from CREDENTIALS_KEY, or one generated once and kept in DATA_DIR. B
 database: without it those values can't be read.
 """
 
+import hashlib
+import hmac
 import json
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -12,7 +14,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from app.core import config
 
 
-def _fernet() -> Fernet:
+def _key() -> str:
     key = config.CREDENTIALS_KEY
     if not key:
         path = config.DATA_DIR / ".credentials_key"
@@ -21,7 +23,17 @@ def _fernet() -> Fernet:
             path.write_text(Fernet.generate_key().decode())
             path.chmod(0o600)
         key = path.read_text().strip()
-    return Fernet(key.encode())
+    return key
+
+
+def _fernet() -> Fernet:
+    return Fernet(_key().encode())
+
+
+def derive(label: str) -> str:
+    """A stable secret for `label` (e.g. a webhook verify token), derived from the key: nothing to
+    store, and it stays the same until the key changes."""
+    return hmac.new(_key().encode(), label.encode(), hashlib.sha256).hexdigest()
 
 
 def encrypt(values: dict[str, str]) -> str:
