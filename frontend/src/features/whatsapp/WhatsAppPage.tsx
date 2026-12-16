@@ -5,7 +5,7 @@ import { ListSkeleton, Loading, Skeleton, TableSkeleton, type SkelColumn } from 
 import { Badge, EmptyState, PageHead, Spinner } from '@/components/ui'
 import { api, type Client, type WhatsAppMessage, type WhatsAppMessageStatus, type WhatsAppOverview, type WhatsAppTemplate } from '@/lib/api'
 import { formatDate, timeAgo } from '@/lib/format'
-import { MESSAGE_STATUS, TEMPLATE_STATUS_TONE, TRIGGER_LABEL } from '@/lib/whatsapp'
+import { MESSAGE_STATUS, TEMPLATE_STATUS_TONE, TRIGGER_LABEL, messageStatus } from '@/lib/whatsapp'
 import { ConnectModal } from './ConnectModal'
 import { TemplateModal } from './TemplateModal'
 
@@ -267,15 +267,21 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
                   <Fact label="Business Account id" value={account.business_account_id} mono />
                   <Fact label="Phone number id" value={account.phone_number_id} mono />
                   <Fact label="Access token" value={account.token_set ? `Saved ${account.token_hint}` : 'Missing'} mono />
+                  <Fact label="Delivery reports" value={account.delivery_reports ? 'On' : 'Off: add the App secret in Connection'} />
                 </div>
-                <div className="campaign-tiles wa-counts">
-                  {(['sent', 'failed', 'pending'] as const).map((k) => (
-                    <div key={k} className="campaign-tile">
+                <div className={`campaign-tiles wa-counts${account.delivery_reports ? ' four' : ''}`}>
+                  {[
+                    { key: 'sent', ...MESSAGE_STATUS.sent, value: data.counts.sent },
+                    ...(account.delivery_reports ? [{ key: 'delivered', label: 'Delivered', tone: 'green' as const, value: data.counts.delivered }] : []),
+                    { key: 'failed', ...MESSAGE_STATUS.failed, value: data.counts.failed },
+                    { key: 'pending', ...MESSAGE_STATUS.pending, value: data.counts.pending },
+                  ].map((t) => (
+                    <div key={t.key} className="campaign-tile">
                       <span className="label">
-                        <span className={`dot tone-${MESSAGE_STATUS[k].tone}`} aria-hidden="true" />
-                        {MESSAGE_STATUS[k].label}
+                        <span className={`dot tone-${t.tone}`} aria-hidden="true" />
+                        {t.label}
                       </span>
-                      <span className="value">{(data.counts[k] ?? 0).toLocaleString()}</span>
+                      <span className="value">{(t.value ?? 0).toLocaleString()}</span>
                     </div>
                   ))}
                 </div>
@@ -298,7 +304,12 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
             <div className="card-head">
               <div className="grow">
                 <h3>Messages</h3>
-                <p>Sent after campaign calls, newest first. “Sent” means Meta accepted it.</p>
+                <p>
+                  Sent after campaign calls, newest first.{' '}
+                  {account.delivery_reports
+                    ? '“Sent” means Meta accepted it; Delivered, Read and Held back come from its delivery reports.'
+                    : '“Sent” means Meta accepted it, not that it was delivered: turn on delivery reports in Connection to see that.'}
+                </p>
               </div>
             </div>
             <div className="table-toolbar">
@@ -332,7 +343,7 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
                   </thead>
                   <tbody>
                     {messages.map((m) => {
-                      const st = MESSAGE_STATUS[m.status]
+                      const st = messageStatus(m)
                       return (
                         <tr key={m.id}>
                           <td>
@@ -386,6 +397,7 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
         <ConnectModal
           clientId={client.id}
           account={account}
+          webhook={data.webhook}
           onClose={() => setConnecting(false)}
           onSaved={(d) => {
             setData(d)

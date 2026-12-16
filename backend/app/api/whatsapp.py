@@ -1,10 +1,15 @@
 """WhatsApp page: a client connects its own WhatsApp Business number, sets what fills each template's
 variables, sends a test, and sees the messages sent after campaign calls (app.integrations.whatsapp).
-Which template goes out for which call outcome is chosen per campaign (app.api.campaigns)."""
+Which template goes out for which call outcome is chosen per campaign (app.api.campaigns).
 
+Meta calls /api/integrations/whatsapp/webhook (public) with delivery reports for those messages:
+checked once with the verify token, then every event by its signature (the app's App secret)."""
+
+import hmac
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session, select
 
@@ -30,6 +35,8 @@ def _overview(db: Session, client_id: str) -> dict:
         "triggers": [{"id": k, "label": label, "hint": hint} for k, (label, hint) in whatsapp.TRIGGERS.items()],
         "variables": ["first_name", "last_name", "name", "phone", "email", *whatsapp.EXTRA_VARIABLES],
         "counts": whatsapp.counts(db, client_id=client_id),
+        # What the client pastes into its Meta app (WhatsApp → Configuration) for delivery reports.
+        "webhook": {"url": whatsapp.webhook_url(), "path": whatsapp.WEBHOOK_PATH, "verify_token": whatsapp.verify_token()},
     }
 
 
@@ -50,6 +57,7 @@ class AccountIn(BaseModel):
     business_account_id: str
     phone_number_id: str
     access_token: str = Field(default="", max_length=2000)  # "" keeps the saved token
+    app_secret: str = Field(default="", max_length=200)  # for delivery reports; "" keeps the saved one
     enabled: bool = True
 
     @field_validator("business_account_id", "phone_number_id")
@@ -63,17 +71,22 @@ class AccountIn(BaseModel):
 
 @router.put("/api/clients/{client_id}/whatsapp")
 async def save_whatsapp(client_id: str, body: AccountIn, who: Principal = Depends(principal), db: Session = Depends(get_session)):
-    """Connect, or change the connection. New ids or a new token are checked with Meta first."""
+    """Connect, or change the connection. New ids, a new token or a new App secret are checked with
+    Meta first; with an App secret, the app is also subscribed to the account's webhooks."""
     client_or_404(db, who, client_id)
     account = whatsapp.connection(db, client_id)
     token = body.access_token.strip() or (whatsapp.token_of(account) if account else "")
     if not token:
         raise HTTPException(422, "Paste the access token.")
-    changed = account is None or (account.business_account_id, account.phone_number_id, whatsapp.token_of(account)) != (body.business_account_id, body.phone_number_id, token)
+    secret = body.app_secret.strip() or (whatsapp.app_secret_of(account) if account else "")
+    saved = (account.business_account_id, account.phone_number_id, whatsapp.token_of(account), whatsapp.app_secret_of(account)) if account else None
+    changed = saved != (body.business_account_id, body.phone_number_id, token, secret)
     if changed or account.status != "ok":
         try:
             info = await whatsapp.check(body.business_account_id, body.phone_number_id, token)
             templates = await whatsapp.fetch_templates(body.business_account_id, token)
+            if secret:
+                await whatsapp.enable_delivery_reports(body.business_account_id, body.phone_number_id, token, secret)
         except MetaError as e:
             raise HTTPException(422, str(e)) from e
         if account is None:
@@ -81,7 +94,7 @@ async def save_whatsapp(client_id: str, body: AccountIn, who: Principal = Depend
         elif account.business_account_id != body.business_account_id:
             account.template_params = {}  # another account's templates
         account.business_account_id, account.phone_number_id = body.business_account_id, body.phone_number_id
-        account.secrets = crypto.encrypt({"access_token": token})
+        account.secrets = crypto.encrypt({"access_token": token, **({"app_secret": secret} if secret else {})})
         account.display_phone, account.verified_name, account.quality_rating = info["display_phone"], info["verified_name"], info["quality_rating"]
         account.status, account.status_detail, account.checked_at = "ok", "", now()
         account.templates, account.templates_synced_at = templates, now()
@@ -203,6 +216,8 @@ def resend_message(message_id: str, who: Principal = Depends(principal), db: Ses
         raise HTTPException(404, "Message not found")
     if message.status != "failed":
         raise HTTPException(400, "Only a failed message can be sent again.")
+    if why := whatsapp.resend_blocked(message):
+        raise HTTPException(409, why)
     if message.attempts == 0:
         # It never got as far as Meta (template gone, a variable empty, WhatsApp disconnected):
         # build it again with today's settings.
@@ -218,3 +233,27 @@ def resend_message(message_id: str, who: Principal = Depends(principal), db: Ses
     lead = db.get(Lead, message.lead_id) if message.lead_id else None
     campaign = db.get(Campaign, message.campaign_id) if message.campaign_id else None
     return whatsapp.message_out(message, {lead.id: lead} if lead else {}, {campaign.id: campaign} if campaign else {})
+
+
+# ---------------------------------------------------------------- Meta's webhook (public)
+
+
+@router.get(whatsapp.WEBHOOK_PATH)
+def verify_webhook(request: Request):
+    """Meta checks the webhook when the client saves it in its app: echo the challenge if the verify
+    token is ours."""
+    q = request.query_params
+    if q.get("hub.mode") == "subscribe" and hmac.compare_digest(q.get("hub.verify_token", ""), whatsapp.verify_token()):
+        return PlainTextResponse(q.get("hub.challenge", ""))
+    raise HTTPException(403, "The verify token doesn't match the one on VoicePilot's WhatsApp page.")
+
+
+@router.post(whatsapp.WEBHOOK_PATH)
+async def receive_webhook(request: Request, db: Session = Depends(get_session)):
+    """Delivery reports for the messages we sent: trusted only when signed with the App secret of the
+    connected account they are for."""
+    body = await request.body()
+    if not whatsapp.handle_webhook(db, body, request.headers.get("x-hub-signature-256", "")):
+        raise HTTPException(401, "Invalid signature")
+    db.commit()
+    return Response(status_code=200)

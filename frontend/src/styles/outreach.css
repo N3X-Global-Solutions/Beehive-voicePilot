@@ -1278,6 +1278,31 @@
   margin-top: 18px;
 }
 
+/* Four tiles (with delivery reports): two rows of two, so they fit the narrow column. */
+.campaign-tiles.wa-counts.four {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Connection modal: the optional delivery-reports part (Meta's webhook). */
+.wa-reports {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.wa-reports-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wa-reports-title + p {
+  margin: -6px 0 0;
+}
+
 .wa-msg-cell {
   max-width: 340px;
 }

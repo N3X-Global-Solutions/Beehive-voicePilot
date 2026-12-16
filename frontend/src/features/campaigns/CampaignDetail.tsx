@@ -245,7 +245,7 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
             <p>
               {waChoices.length === 0
                 ? 'No WhatsApp messages after calls.'
-                : `${c.whatsapp_stats.sent} sent · ${c.whatsapp_stats.failed} failed${c.whatsapp_stats.pending ? ` · ${c.whatsapp_stats.pending} queued` : ''}`}
+                : `${c.whatsapp_stats.sent} sent${c.whatsapp_stats.delivered ? ` (${c.whatsapp_stats.delivered} delivered)` : ''} · ${c.whatsapp_stats.failed} failed${c.whatsapp_stats.pending ? ` · ${c.whatsapp_stats.pending} queued` : ''}`}
             </p>
           </div>
           {waTotal > 0 && (
