@@ -37,8 +37,7 @@ async def notice_stream(client_id: str, still_signed_in: Callable[[], Awaitable[
                 continue
             if notice is events.BYE:  # the server is stopping; the page reconnects to the next one
                 return
-            data = {k: v for k, v in notice.items() if k != "client_id"}
-            yield f"event: {notice['kind']}\ndata: {json.dumps(data)}\n\n"
+            yield f"event: {notice['kind']}\ndata: {json.dumps(notice)}\n\n"
     finally:
         events.unsubscribe(sub)
 

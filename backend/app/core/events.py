@@ -21,7 +21,7 @@ from loguru import logger
 from sqlalchemy import event, text
 from sqlalchemy.orm import Session
 
-from app.core.db import CallSession
+from app.core.db import CallbackRequest, CallSession, Campaign, CampaignEntry, Lead, WhatsAppMessage
 
 # Notices a stream may fall behind by before it is told to fetch everything again instead.
 QUEUE_SIZE = 200
@@ -139,31 +139,67 @@ def end_streams_on_exit() -> None:
 
 # ---------------------------------------------------------------- what changed, from the ORM
 
-# Agent id -> client id. Agents never move between clients, so this only ever grows.
+# Agent / campaign id -> client id. Neither moves between clients, so these only ever grow.
 _client_of_agent: dict[str, str] = {}
+_client_of_campaign: dict[str, str] = {}
 
 
-def _client_of(session: Session, agent_id: str) -> str:
-    if agent_id not in _client_of_agent:
-        row = session.connection().execute(text("SELECT client_id FROM agent WHERE id = :id"), {"id": agent_id}).first()
+def _client_of(session: Session, table: str, row_id: str, cache: dict[str, str]) -> str:
+    if row_id not in cache:
+        row = session.connection().execute(text(f"SELECT client_id FROM {table} WHERE id = :id"), {"id": row_id}).first()
         if row is None:
             return ""
-        _client_of_agent[agent_id] = row[0]
-    return _client_of_agent[agent_id]
+        cache[row_id] = row[0]
+    return cache[row_id]
 
 
 def _call_notice(session: Session, call: CallSession) -> dict:
-    return {"kind": "call", "id": call.id, "agent_id": call.agent_id, "status": call.status, "client_id": _client_of(session, call.agent_id)}
+    return {
+        "kind": "call", "id": call.id, "status": call.status, "agent_id": call.agent_id, "lead_id": call.lead_id,
+        "campaign_id": call.campaign_id, "client_id": _client_of(session, "agent", call.agent_id, _client_of_agent),
+    }  # fmt: skip
 
 
-# Watched tables: model -> what its notice says. More pages add theirs here.
-WATCHED: dict[type, Callable[[Session, object], dict]] = {CallSession: _call_notice}
+def _lead_notice(_session: Session, lead: Lead) -> dict:
+    return {"kind": "lead", "id": lead.id, "status": lead.status, "client_id": lead.client_id}
+
+
+def _campaign_notice(_session: Session, campaign: Campaign) -> dict:
+    return {"kind": "campaign", "id": campaign.id, "status": campaign.status, "client_id": campaign.client_id}
+
+
+def _entry_notice(session: Session, entry: CampaignEntry) -> dict:
+    client_id = _client_of(session, "campaign", entry.campaign_id, _client_of_campaign)
+    return {"kind": "entry", "id": entry.id, "status": entry.status, "campaign_id": entry.campaign_id, "lead_id": entry.lead_id, "client_id": client_id}
+
+
+def _callback_notice(_session: Session, request: CallbackRequest) -> dict:
+    return {"kind": "callback", "id": request.id, "status": request.status, "campaign_id": request.campaign_id, "lead_id": request.lead_id, "client_id": request.client_id}
+
+
+def _whatsapp_notice(_session: Session, message: WhatsAppMessage) -> dict:
+    return {"kind": "whatsapp", "id": message.id, "status": message.status, "campaign_id": message.campaign_id, "lead_id": message.lead_id, "client_id": message.client_id}
+
+
+# Watched tables: model -> what its notice says.
+WATCHED: dict[type, Callable[[Session, object], dict]] = {
+    CallSession: _call_notice,
+    Lead: _lead_notice,
+    Campaign: _campaign_notice,
+    CampaignEntry: _entry_notice,
+    CallbackRequest: _callback_notice,
+    WhatsAppMessage: _whatsapp_notice,
+}
+
+# More changes than this in one commit (a CSV import, a CRM sync, a new campaign's entries) become
+# one resync per client instead: its pages fetch afresh rather than row by row.
+BULK = 100
 
 
 @event.listens_for(Session, "after_flush")
 def _collect(session: Session, _flush_context) -> None:
     pending: dict = session.info.setdefault("live_notices", {})
-    changed = [*session.new, *(obj for obj in session.dirty if session.is_modified(obj, include_collections=False))]
+    changed = [*session.new, *session.deleted, *(obj for obj in session.dirty if session.is_modified(obj, include_collections=False))]
     for obj in changed:
         notice_of = WATCHED.get(type(obj))
         if notice_of is None:
@@ -179,8 +215,12 @@ def _collect(session: Session, _flush_context) -> None:
 @event.listens_for(Session, "after_commit")
 def _publish(session: Session) -> None:
     pending = session.info.pop("live_notices", None)
-    if pending:
-        publish(list(pending.values()))
+    if not pending:
+        return
+    notices = list(pending.values())
+    if len(notices) > BULK:
+        notices = [{**RESYNC, "client_id": client_id} for client_id in {n["client_id"] for n in notices}]
+    publish(notices)
 
 
 @event.listens_for(Session, "after_rollback")

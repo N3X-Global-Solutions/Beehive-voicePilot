@@ -97,6 +97,8 @@ CLIENT_ROUTES: list[tuple[set[str], re.Pattern[str]]] = [
     ({"GET"}, re.compile(r"/api/campaigns")),
     ({"POST"}, re.compile(rf"/api/clients/{_ID}/campaigns(/preview)?")),
     ({"GET"}, re.compile(rf"/api/campaigns/{_ID}")),
+    ({"GET"}, re.compile(rf"/api/campaigns/{_ID}/entries")),
+    ({"POST"}, re.compile(rf"/api/callbacks/{_ID}/cancel")),  # call-me-back taps on the campaign page
     ({"POST"}, re.compile(rf"/api/campaigns/{_ID}/(pause|resume|cancel)")),
     ({"PUT"}, re.compile(rf"/api/campaigns/{_ID}/whatsapp")),
     ({"GET"}, re.compile(r"/api/knowledge")),
@@ -122,7 +124,7 @@ CLIENT_ROUTES: list[tuple[set[str], re.Pattern[str]]] = [
     ({"POST"}, re.compile(rf"/api/webhook-deliveries/{_ID}/resend")),
     # WhatsApp follow-ups (WhatsApp page).
     ({"GET", "PUT", "DELETE"}, re.compile(rf"/api/clients/{_ID}/whatsapp")),
-    ({"GET"}, re.compile(rf"/api/clients/{_ID}/whatsapp/messages")),
+    ({"GET"}, re.compile(rf"/api/clients/{_ID}/whatsapp/(messages|counts)")),
     ({"POST"}, re.compile(rf"/api/clients/{_ID}/whatsapp/(sync|test)")),
     ({"PUT"}, re.compile(rf"/api/clients/{_ID}/whatsapp/template-params")),
     ({"POST"}, re.compile(rf"/api/whatsapp-messages/{_ID}/resend")),

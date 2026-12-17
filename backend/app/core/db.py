@@ -129,7 +129,10 @@ class Lead(SQLModel, table=True):
     """A person a client's agents can call: imported from CSV, added by hand, or an inbound caller.
     Later also synced from the client's CRM (source "crm", with its record id in external_id)."""
 
-    __table_args__ = (UniqueConstraint("client_id", "phone", name="uq_lead_client_phone"),)
+    __table_args__ = (
+        UniqueConstraint("client_id", "phone", name="uq_lead_client_phone"),
+        Index("ix_lead_client_created", "client_id", "created_at", "id"),  # the Leads page, newest first
+    )
 
     id: str = Field(default_factory=_id, primary_key=True)
     client_id: str = Field(foreign_key="client.id", index=True)
@@ -160,6 +163,8 @@ class Lead(SQLModel, table=True):
 class Campaign(SQLModel, table=True):
     """Calls a fixed list of a client's new leads with one agent from one of the client's numbers,
     inside a daily calling window, a few at a time, retrying no-answers (app.outreach.campaigns)."""
+
+    __table_args__ = (Index("ix_campaign_client_created", "client_id", "created_at", "id"),)  # the Campaigns page
 
     id: str = Field(default_factory=_id, primary_key=True)
     client_id: str = Field(foreign_key="client.id", index=True)
@@ -195,6 +200,12 @@ class Campaign(SQLModel, table=True):
 
 class CampaignEntry(SQLModel, table=True):
     """One lead in one campaign."""
+
+    # A campaign's leads a page at a time, all or by status (app.api.campaigns).
+    __table_args__ = (
+        Index("ix_campaignentry_campaign_id_id", "campaign_id", "id"),
+        Index("ix_campaignentry_campaign_status", "campaign_id", "status", "id"),
+    )
 
     id: str = Field(default_factory=_id, primary_key=True)
     campaign_id: str = Field(foreign_key="campaign.id", index=True)
@@ -399,6 +410,8 @@ class WhatsAppMessage(SQLModel, table=True):
     reply to a button the lead tapped. Sent by a background worker with retries, and kept as the
     log on the WhatsApp page."""
 
+    __table_args__ = (Index("ix_whatsappmessage_client_created", "client_id", "created_at", "id"),)  # the WhatsApp page's log
+
     id: str = Field(default_factory=_id, primary_key=True)
     client_id: str = Field(index=True)
     campaign_id: str = Field(default="", index=True)
@@ -522,6 +535,12 @@ def init_db() -> None:
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_whatsappmessage_wa_message_id ON whatsappmessage (wa_message_id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_callsession_started ON callsession (started_at, id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_callsession_agent_started ON callsession (agent_id, started_at, id)"))
+        # Lists read a page at a time, newest first (app.api.paging): tables made before these existed.
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_lead_client_created ON lead (client_id, created_at, id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_campaign_client_created ON campaign (client_id, created_at, id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_campaignentry_campaign_id_id ON campaignentry (campaign_id, id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_campaignentry_campaign_status ON campaignentry (campaign_id, status, id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_whatsappmessage_client_created ON whatsappmessage (client_id, created_at, id)"))
 
 
 def _add_missing_columns() -> None:

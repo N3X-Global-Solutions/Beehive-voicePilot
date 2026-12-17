@@ -338,7 +338,18 @@ export type CallRow = Pick<
  *  total (rows matching the filters) comes with the first page only. */
 export type Page<T> = { items: T[]; next_cursor: string | null; total?: number }
 
-export type CallQuery = { agent_id?: string; q?: string; channel?: string; status?: string; cursor?: string; ids?: string[]; limit?: number }
+/** Paging for any list: cursor for the next page, or ids for just those rows (a live refresh). */
+export type ListQuery = { cursor?: string; ids?: string[]; limit?: number }
+export type CallQuery = ListQuery & { agent_id?: string; q?: string; channel?: string; status?: string }
+export type LeadQuery = ListQuery & { status?: string; source?: string; q?: string }
+
+/** Query string for a list: empty values left out, ids joined. */
+function listParams({ ids, ...query }: ListQuery & Record<string, string | number | string[] | undefined>) {
+  const params = new URLSearchParams()
+  for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== '') params.set(k, String(v))
+  if (ids) params.set('ids', ids.join(','))
+  return params
+}
 
 export type LeadOutcome = 'interested' | 'not_interested' | 'callback' | 'do_not_call' | 'wrong_number' | 'no_decision'
 /** A call's outcome: a lead's, or voicemail (a machine answered, so the call counts as not answered). */
@@ -375,7 +386,8 @@ export type Lead = {
 
 export type LeadInput = Pick<Lead, 'phone' | 'first_name' | 'last_name' | 'email' | 'notes' | 'fields'>
 
-export type LeadList = { items: Lead[]; total: number; counts: Record<LeadStatus | 'do_not_call', number> }
+/** Leads per status, plus how many are marked do-not-call, with the search and source applied. */
+export type LeadCounts = Record<LeadStatus | 'do_not_call', number>
 
 export type ImportResult = { added: number; updated: number; skipped: number; errors: { row: number; reason: string }[] }
 
@@ -854,11 +866,10 @@ export const api = {
   deleteCredit: (id: string) => request<void>(`/api/usage/credits/${id}`, { method: 'DELETE' }),
   setCreditAlert: (provider: string, below_inr: number | null) =>
     request<{ below_inr: number | null }>(`/api/usage/alerts/${provider}`, { method: 'PUT', body: JSON.stringify({ below_inr }) }),
-  leads: (clientId: string, params: { status?: string; source?: string; q?: string; limit?: number; offset?: number } = {}) => {
-    const query = new URLSearchParams({ client_id: clientId })
-    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') query.set(k, String(v))
-    return request<LeadList>(`/api/leads?${query}`)
-  },
+  /** A client's leads newest first, a page at a time; with ids, just those leads (if they still match). */
+  leads: (clientId: string, query: LeadQuery = {}) => request<Page<Lead>>(`/api/leads?${listParams({ client_id: clientId, ...query })}`),
+  leadCounts: (clientId: string, query: { source?: string; q?: string } = {}) =>
+    request<LeadCounts>(`/api/leads/counts?${listParams({ client_id: clientId, ...query })}`),
   lead: (id: string) => request<Lead & { calls: CallSession[]; crm_url?: string }>(`/api/leads/${id}`),
   addLead: (clientId: string, lead: LeadInput) => request<Lead>(`/api/clients/${clientId}/leads`, { method: 'POST', body: JSON.stringify(lead) }),
   importLeads: (clientId: string, rows: LeadInput[]) =>
@@ -868,8 +879,12 @@ export const api = {
   deleteLead: (id: string) => request<void>(`/api/leads/${id}`, { method: 'DELETE' }),
   callLead: (id: string, agent_id: string, line_id: string) =>
     request<{ call_session_id: string }>(`/api/leads/${id}/call`, { method: 'POST', body: JSON.stringify({ agent_id, line_id }) }),
-  campaigns: (clientId: string) => request<Campaign[]>(`/api/campaigns?client_id=${encodeURIComponent(clientId)}`),
-  campaign: (id: string) => request<Campaign & { entries: CampaignEntry[]; callbacks: CallbackRequest[] }>(`/api/campaigns/${id}`),
+  /** A client's campaigns newest first, a page at a time; with ids, just those campaigns. */
+  campaigns: (clientId: string, query: ListQuery = {}) => request<Page<Campaign>>(`/api/campaigns?${listParams({ client_id: clientId, ...query })}`),
+  campaign: (id: string) => request<Campaign & { callbacks: CallbackRequest[] }>(`/api/campaigns/${id}`),
+  /** A campaign's leads a page at a time, in a fixed order; with ids, just those entries. */
+  campaignEntries: (id: string, query: ListQuery & { status?: string } = {}) =>
+    request<Page<CampaignEntry>>(`/api/campaigns/${id}/entries?${listParams(query)}`),
   previewCampaign: (clientId: string, filters: { sources: LeadSource[]; created_after: string | null }) =>
     request<CampaignPreview>(`/api/clients/${clientId}/campaigns/preview`, { method: 'POST', body: JSON.stringify(filters) }),
   createCampaign: (clientId: string, campaign: CampaignInput) =>
@@ -887,8 +902,10 @@ export const api = {
     request<WhatsAppOverview>(`/api/clients/${clientId}/whatsapp/template-params`, { method: 'PUT', body: JSON.stringify({ name, language, params }) }),
   testWhatsApp: (clientId: string, name: string, language: string, phone: string) =>
     request<WhatsAppMessage>(`/api/clients/${clientId}/whatsapp/test`, { method: 'POST', body: JSON.stringify({ name, language, phone }) }),
-  whatsappMessages: (clientId: string, status: WhatsAppMessageStatus | '' = '') =>
-    request<{ items: WhatsAppMessage[]; counts: WhatsAppCounts }>(`/api/clients/${clientId}/whatsapp/messages${status ? `?status=${status}` : ''}`),
+  /** The message log newest first, a page at a time; with ids, just those messages. */
+  whatsappMessages: (clientId: string, query: ListQuery & { status?: WhatsAppMessageStatus | '' } = {}) =>
+    request<Page<WhatsAppMessage>>(`/api/clients/${clientId}/whatsapp/messages?${listParams(query)}`),
+  whatsappCounts: (clientId: string) => request<WhatsAppCounts>(`/api/clients/${clientId}/whatsapp/counts`),
   resendWhatsApp: (id: string) => request<WhatsAppMessage>(`/api/whatsapp-messages/${id}/resend`, { method: 'POST' }),
   knowledge: (clientId: string) => request<KnowledgeList>(`/api/knowledge?client_id=${encodeURIComponent(clientId)}`),
   knowledgeDoc: (id: string) => request<KnowledgeDoc>(`/api/knowledge/${id}`),
@@ -935,9 +952,5 @@ export const api = {
   resendDelivery: (id: string) => request<WebhookDelivery>(`/api/webhook-deliveries/${id}/resend`, { method: 'POST' }),
   call: (id: string) => request<CallSession>(`/api/calls/${encodeURIComponent(id)}`),
   /** Calls newest first, a page at a time; with ids, just those calls (if they still match the filters). */
-  calls: ({ ids, ...query }: CallQuery = {}) => {
-    const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))
-    if (ids) params.set('ids', ids.join(','))
-    return request<Page<CallRow>>(`/api/calls?${params}`)
-  },
+  calls: (query: CallQuery = {}) => request<Page<CallRow>>(`/api/calls?${listParams(query)}`),
 }

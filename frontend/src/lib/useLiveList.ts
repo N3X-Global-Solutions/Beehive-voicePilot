@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Page } from './api'
-import { useLive, type Notice } from './live'
+import { parseDate } from './format'
+import { useLive, type Kind, type Notice } from './live'
 
 /** A list loaded a page at a time (cursor pagination) that stays current with live notices.
  *
@@ -15,13 +16,16 @@ import { useLive, type Notice } from './live'
 export type LiveListOptions<T> = {
   /** The filters, serialized: a new value starts the list over. */
   query: string
-  kind: Notice['kind']
+  /** The notices to listen to: the rows' own kind, and any whose change shows in a row. */
+  kind: Kind | readonly Kind[]
   fetchPage: (cursor?: string) => Promise<Page<T>>
   fetchIds: (ids: string[]) => Promise<Page<T>>
   /** List order: negative when a comes before b (newer first). */
   compare: (a: T, b: T) => number
   /** false for notices that can't concern this list (another agent's call): no fetch. */
   relevant?: (n: Notice) => boolean
+  /** The rows a notice changes, given the rows loaded: by default the notice's own id. */
+  idsOf?: (n: Notice, rows: T[]) => string[]
   /** Whether the top of the list is on screen, so new rows can go straight in. */
   atTop: () => boolean
 }
@@ -75,13 +79,13 @@ function mergeRows<T extends { id: string }>(s: State<T>, rows: T[], requested: 
   return { ...s, items: items.sort(compare), fresh: fresh.sort(compare), total }
 }
 
-export function useLiveList<T extends { id: string }>({ query, kind, fetchPage, fetchIds, compare, relevant, atTop }: LiveListOptions<T>) {
+export function useLiveList<T extends { id: string }>({ query, kind, fetchPage, fetchIds, compare, relevant, idsOf, atTop }: LiveListOptions<T>) {
   const [state, setState] = useState<State<T>>(() => empty(query))
   // The latest options and state for callbacks that outlive a render (timers, notices, the list
   // end asking for more). A layout effect: it runs before any child's effect can call loadMore().
-  const latest = useRef({ query, fetchPage, fetchIds, compare, relevant, atTop, state })
+  const latest = useRef({ query, fetchPage, fetchIds, compare, relevant, idsOf, atTop, state })
   useLayoutEffect(() => {
-    latest.current = { query, fetchPage, fetchIds, compare, relevant, atTop, state }
+    latest.current = { query, fetchPage, fetchIds, compare, relevant, idsOf, atTop, state }
   })
   const pending = useRef(new Set<string>())
   const timer = useRef<number | undefined>(undefined)
@@ -170,12 +174,15 @@ export function useLiveList<T extends { id: string }>({ query, kind, fetchPage, 
   useLive(
     kind,
     (n) => {
-      if (latest.current.relevant && !latest.current.relevant(n)) return
+      const { relevant: isRelevant, idsOf: rowsOf, state: s } = latest.current
+      if (isRelevant && !isRelevant(n)) return
       if (document.hidden) {
         stale.current = true
         return
       }
-      pending.current.add(n.id)
+      const ids = rowsOf ? rowsOf(n, [...(s.items ?? []), ...s.fresh]) : [n.id]
+      if (!ids.length) return
+      for (const id of ids) pending.current.add(id)
       if (timer.current === undefined) timer.current = window.setTimeout(flush, NOTICE_DELAY_MS)
     },
     refresh,
@@ -214,10 +221,29 @@ export function useLiveList<T extends { id: string }>({ query, kind, fetchPage, 
     fresh: state.fresh.length,
     loadMore,
     showFresh,
+    /** The first page again, merged in (after an action whose notices might not come). */
+    refresh,
     retry: () => {
       setState((cur) => ({ ...cur, error: '' })) // loading again
       setAttempt((n) => n + 1)
     },
     retryMore: () => setState((cur) => ({ ...cur, more: 'idle' })),
   }
+}
+
+/** Newest first by a timestamp, then by id (descending), as the API's keyset pages are sorted. */
+export function newestBy<T extends { id: string }>(time: (row: T) => string) {
+  return (a: T, b: T) => {
+    const ta = time(a)
+    const tb = time(b)
+    const byTime = parseDate(tb).getTime() - parseDate(ta).getTime()
+    if (byTime) return byTime
+    if (ta !== tb) return ta < tb ? 1 : -1 // same millisecond
+    return a.id < b.id ? 1 : a.id > b.id ? -1 : 0
+  }
+}
+
+/** By id, ascending: lists in a fixed order rather than by time (a campaign's leads). */
+export function byId<T extends { id: string }>(a: T, b: T) {
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
 }

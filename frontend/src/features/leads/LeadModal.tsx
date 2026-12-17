@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Navigate } from '@/app/routes'
 import { Icon } from '@/components/Icon'
 import { Modal } from '@/components/Modal'
@@ -7,11 +7,13 @@ import { CallTable } from '@/features/calls/CallTable'
 import { agentIndex } from '@/features/calls/useCalls'
 import { api, type CallSession, type Client, type Lead } from '@/lib/api'
 import { formatDate, timeAgo } from '@/lib/format'
+import { useLiveReload } from '@/lib/live'
 import { LEAD_STATUS, OUTCOME, crmLink, leadName, sourceLabel } from '@/lib/leads'
 
 type Detail = Lead & { calls: CallSession[]; crm_url?: string }
 
-/** One lead: what we know, what the agent learned on its calls, edit, call now, history. */
+/** One lead: what we know, what the agent learned on its calls, edit, call now, history. Kept
+ *  current as its calls happen (live updates), so status and summary arrive by themselves. */
 export function LeadModal({
   leadId,
   client,
@@ -23,7 +25,8 @@ export function LeadModal({
   client: Client
   navigate: Navigate
   onClose: () => void
-  onChanged: () => void
+  /** After an edit, reset or call here: the page behind may want to refresh. */
+  onChanged?: () => void
 }) {
   const [lead, setLead] = useState<Detail | null>(null)
   const [form, setForm] = useState<Detail | null>(null)
@@ -33,34 +36,37 @@ export function LeadModal({
   const [lineId, setLineId] = useState(client.phone_lines.find((l) => l.status === 'ok')?.id ?? client.phone_lines[0]?.id ?? '')
   const agents = useMemo(() => agentIndex([client]), [client])
 
-  const [tick, setTick] = useState(0)
+  // The latest load wins: an older response that arrives late is dropped.
+  const loads = useRef(0)
+  const load = useCallback(() => {
+    const n = ++loads.current
+    return api
+      .lead(leadId)
+      .then((d) => {
+        if (n !== loads.current) return
+        setLead(d)
+        setForm((f) => f ?? d)
+      })
+      .catch((e) => n === loads.current && setNotice({ text: e instanceof Error ? e.message : String(e), error: true }))
+  }, [leadId])
 
   useEffect(() => {
-    let cancelled = false
-    const load = () =>
-      api
-        .lead(leadId)
-        .then((d) => {
-          if (cancelled) return
-          setLead(d)
-          setForm((f) => f ?? d)
-        })
-        .catch((e) => !cancelled && setNotice({ text: e instanceof Error ? e.message : String(e), error: true }))
     void load()
-    const id = setInterval(load, 5000) // status and summary arrive after calls
     return () => {
-      cancelled = true
-      clearInterval(id)
+      loads.current += 1 // closed: ignore what's still on its way
     }
-  }, [leadId, tick])
+  }, [load])
+
+  // This lead changed, or one of its calls did (status as it rings, the summary after).
+  useLiveReload(['lead', 'call'], (n) => (n.kind === 'lead' ? n.id === leadId : n.lead_id === leadId), load)
 
   const run = async (key: string, fn: () => Promise<unknown>, done?: string) => {
     setBusy(key)
     setNotice(null)
     try {
       await fn()
-      setTick((n) => n + 1)
-      onChanged()
+      void load()
+      onChanged?.()
       if (done) setNotice({ text: done })
       return true
     } catch (e) {
