@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Navigate } from '@/app/routes'
 import { Icon } from '@/components/Icon'
+import { ListEnd } from '@/components/ListEnd'
+import { NewRowsButton } from '@/components/NewRowsButton'
 import { ListSkeleton, Loading, Skeleton, TableSkeleton, type SkelColumn } from '@/components/Skeleton'
 import { Badge, EmptyState, PageHead, Spinner } from '@/components/ui'
 import { api, type Client, type WhatsAppMessage, type WhatsAppMessageStatus, type WhatsAppOverview, type WhatsAppTemplate } from '@/lib/api'
 import { formatDate, timeAgo } from '@/lib/format'
+import { topInView } from '@/lib/hooks'
+import { useLiveReload } from '@/lib/live'
+import { newestBy, useLiveList } from '@/lib/useLiveList'
 import { MESSAGE_STATUS, TEMPLATE_STATUS_TONE, TRIGGER_LABEL, messageStatus } from '@/lib/whatsapp'
 import { ConnectModal } from './ConnectModal'
 import { TemplateModal } from './TemplateModal'
@@ -16,7 +21,6 @@ const FILTERS: { id: WhatsAppMessageStatus | ''; label: string }[] = [
   { id: 'pending', label: 'Queued' },
 ]
 
-/** WhatsApp: the client's own WhatsApp Business number, its templates, and the messages sent after campaign calls. */
 // The message log's columns, for its loading placeholder.
 const MESSAGE_COLUMNS: SkelColumn[] = [
   { label: 'To', cell: 'two' },
@@ -27,11 +31,28 @@ const MESSAGE_COLUMNS: SkelColumn[] = [
   { cell: 'none' },
 ]
 
+const newestMessage = newestBy<WhatsAppMessage>((m) => m.created_at)
+
+/** WhatsApp: the client's own WhatsApp Business number, its templates, and the messages sent after campaign calls. */
 export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigate: Navigate }) {
   const client = clients[0] // client logins only: their own client
-  const clientId = client?.id
+  if (!client) {
+    return (
+      <div className="card">
+        <EmptyState icon="users" title="No clients yet">
+          Your workspace isn't set up yet. Contact your administrator.
+        </EmptyState>
+      </div>
+    )
+  }
+  return <WhatsApp key={client.id} client={client} navigate={navigate} />
+}
+
+/** The connection, templates, and the message log: newest first, 50 at a time as the reader
+ *  scrolls, kept live (queued messages go out within seconds, delivery reports follow). */
+function WhatsApp({ client, navigate }: { client: Client; navigate: Navigate }) {
+  const clientId = client.id
   const [data, setData] = useState<WhatsAppOverview | null>(null)
-  const [messages, setMessages] = useState<WhatsAppMessage[] | null>(null)
   const [filter, setFilter] = useState<WhatsAppMessageStatus | ''>('')
   const [error, setError] = useState('')
   const [connecting, setConnecting] = useState(false)
@@ -40,7 +61,6 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
   const [busyId, setBusyId] = useState('')
 
   useEffect(() => {
-    if (!clientId) return
     let cancelled = false
     api
       .whatsapp(clientId)
@@ -51,31 +71,28 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
     }
   }, [clientId])
 
-  const loadMessages = useCallback(async () => {
-    if (!clientId) return
-    try {
-      const r = await api.whatsappMessages(clientId, filter)
-      setMessages(r.items)
-      setData((d) => (d ? { ...d, counts: r.counts } : d))
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    }
-  }, [clientId, filter])
+  const top = useRef<HTMLDivElement>(null)
+  const list = useLiveList<WhatsAppMessage>({
+    query: filter,
+    kind: 'whatsapp',
+    fetchPage: (cursor) => api.whatsappMessages(clientId, { status: filter, cursor }),
+    fetchIds: (ids) => api.whatsappMessages(clientId, { status: filter, ids }),
+    compare: newestMessage,
+    relevant: (n) => n.client_id === clientId,
+    atTop: () => topInView(top.current),
+  })
+  const messages = list.items
 
-  useEffect(() => {
-    void loadMessages()
-    const t = setInterval(() => void loadMessages(), 10000) // queued messages go out within seconds
-    return () => clearInterval(t)
-  }, [loadMessages])
-
-  if (!client) {
-    return (
-      <div className="card">
-        <EmptyState icon="users" title="No clients yet">
-          Your workspace isn't set up yet. Contact your administrator.
-        </EmptyState>
-      </div>
-    )
+  // The tiles' and filters' counts: again whenever a message changes.
+  const countLoads = useRef(0)
+  const loadCounts = useCallback(() => {
+    const n = ++countLoads.current
+    return api.whatsappCounts(clientId).then((counts) => n === countLoads.current && setData((d) => (d ? { ...d, counts } : d)))
+  }, [clientId])
+  useLiveReload('whatsapp', (n) => n.client_id === clientId, loadCounts)
+  const messagesChanged = () => {
+    list.refresh()
+    void loadCounts().catch(() => {})
   }
 
   const account = data?.account ?? null
@@ -97,7 +114,6 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
     try {
       await api.disconnectWhatsApp(client.id)
       setData(await api.whatsapp(client.id))
-      await loadMessages()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -107,7 +123,7 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
     setBusyId(m.id)
     try {
       await api.resendWhatsApp(m.id)
-      await loadMessages()
+      messagesChanged()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -300,7 +316,8 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
             </div>
           </div>
 
-          <div className="card" style={{ marginTop: 'var(--gap)' }}>
+          <NewRowsButton count={list.fresh} one="message" many="messages" onShow={list.showFresh} />
+          <div className="card" style={{ marginTop: 'var(--gap)' }} ref={top}>
             <div className="card-head">
               <div className="grow">
                 <h3>Messages</h3>
@@ -313,23 +330,59 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
               </div>
             </div>
             <div className="table-toolbar">
-              <div className="segmented">
+              <div className="segmented" role="group" aria-label="Message status">
                 {FILTERS.map((f) => (
-                  <button key={f.id || 'all'} className={filter === f.id ? 'active' : ''} onClick={() => setFilter(f.id)}>
+                  <button key={f.id || 'all'} className={filter === f.id ? 'active' : ''} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
                     {f.label}
                     {f.id && data.counts[f.id] ? <span className="seg-count">{data.counts[f.id]}</span> : null}
                   </button>
                 ))}
               </div>
+              <span className="muted small" style={{ marginLeft: 'auto' }} aria-live="polite">
+                {list.total != null ? (
+                  `${list.total.toLocaleString()} ${filter ? 'matching' : list.total === 1 ? 'message' : 'messages'}`
+                ) : list.error ? null : (
+                  <Skeleton w={56} h={10} />
+                )}
+              </span>
             </div>
-            {!messages ? (
-              <TableSkeleton label="Loading messages" columns={MESSAGE_COLUMNS} rows={5} />
-            ) : messages.length === 0 ? (
-              <EmptyState icon="chat" tone="gray" title={filter ? 'No messages here' : 'No messages yet'}>
-                {filter ? 'Try another filter.' : 'Messages appear here once a campaign with WhatsApp follow-ups finishes calls.'}
+            {list.error ? (
+              <EmptyState
+                icon="alert"
+                tone="red"
+                title="Couldn’t load the messages"
+                action={
+                  <button className="btn btn-secondary btn-sm" onClick={list.retry}>
+                    Try again
+                  </button>
+                }
+              >
+                {list.error}
               </EmptyState>
+            ) : !messages ? (
+              <TableSkeleton label="Loading messages" columns={MESSAGE_COLUMNS} rows={5} />
+            ) : messages.length === 0 && !list.reloading && !list.fresh ? (
+              filter ? (
+                <EmptyState
+                  icon="chat"
+                  tone="gray"
+                  title="No messages here"
+                  action={
+                    <button className="btn btn-secondary btn-sm" onClick={() => setFilter('')}>
+                      Show all messages
+                    </button>
+                  }
+                >
+                  No message is “{FILTERS.find((f) => f.id === filter)?.label}” right now.
+                </EmptyState>
+              ) : (
+                <EmptyState icon="chat" tone="gray" title="No messages yet">
+                  Messages appear here once a campaign with WhatsApp follow-ups finishes calls.
+                </EmptyState>
+              )
             ) : (
-              <div className="table-wrap">
+              <>
+              <div className={`table-wrap${list.reloading ? ' is-reloading' : ''}`} aria-busy={list.reloading || undefined}>
                 <table>
                   <thead>
                     <tr>
@@ -384,7 +437,12 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
                           </td>
                           <td className="num">
                             {m.status === 'failed' && (
-                              <button className="btn btn-ghost btn-sm" onClick={() => void resend(m)} disabled={busyId === m.id}>
+                              <button
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => void resend(m)}
+                                disabled={busyId === m.id}
+                                aria-label={`Send the message to ${m.lead_name || m.to_phone} again`}
+                              >
                                 {busyId === m.id ? <Spinner /> : <Icon name="refresh" size={13} />} Retry
                               </button>
                             )}
@@ -395,6 +453,10 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
                   </tbody>
                 </table>
               </div>
+              {!list.reloading && (
+                <ListEnd hasMore={list.hasMore} more={list.more} onMore={list.loadMore} onRetry={list.retryMore} count={messages.length} noun="messages" />
+              )}
+              </>
             )}
           </div>
         </>
@@ -419,7 +481,7 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
           variables={data.variables}
           onClose={() => setOpenTemplate(null)}
           onSaved={setData}
-          onSent={() => void loadMessages()}
+          onSent={messagesChanged}
         />
       )}
     </>

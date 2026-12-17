@@ -1,7 +1,6 @@
 import { api, type CallRow, type Client } from '@/lib/api'
 import type { Tone } from '@/lib/colors'
-import { parseDate } from '@/lib/format'
-import { useLiveList } from '@/lib/useLiveList'
+import { newestBy, useLiveList } from '@/lib/useLiveList'
 
 /** Every call status, in the order the status filter lists them. */
 export const CALL_STATUSES = ['dialing', 'active', 'completed', 'no_answer', 'busy', 'failed'] as const
@@ -41,12 +40,7 @@ export function agentIndex(clients: Client[]) {
 export type CallFilters = { agent_id?: string; q?: string; channel?: string; status?: string }
 
 /** Newest first, as the API lists them: start time, then id. */
-export function newestFirst(a: CallRow, b: CallRow) {
-  const byTime = parseDate(b.started_at).getTime() - parseDate(a.started_at).getTime()
-  if (byTime) return byTime
-  if (a.started_at !== b.started_at) return a.started_at < b.started_at ? 1 : -1 // same millisecond
-  return a.id < b.id ? 1 : a.id > b.id ? -1 : 0
-}
+export const newestFirst = newestBy<CallRow>((c) => c.started_at)
 
 /** The call logs, a page at a time (see useLiveList), kept live: rows change as calls do.
  *  atTop: whether the top of the table is on screen, so new calls can go straight in. */

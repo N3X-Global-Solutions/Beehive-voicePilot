@@ -11,8 +11,10 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func
 from sqlmodel import Session, select
 
+from app.api import paging
 from app.api.deps import client_or_404
 from app.core import crypto
 from app.core.db import Campaign, Lead, WhatsAppAccount, WhatsAppMessage, get_session
@@ -194,19 +196,54 @@ async def send_test(client_id: str, body: TestIn, who: Principal = Depends(princ
 
 
 @router.get("/api/clients/{client_id}/whatsapp/messages")
-def list_messages(client_id: str, status: str = "", campaign_id: str = "", limit: int = 100, who: Principal = Depends(principal), db: Session = Depends(get_session)):
+def list_messages(
+    client_id: str,
+    status: str = "",
+    campaign_id: str = "",
+    cursor: str | None = None,
+    ids: str | None = None,
+    limit: int = paging.PAGE_SIZE,
+    who: Principal = Depends(principal),
+    db: Session = Depends(get_session),
+):
+    """The message log a page at a time, newest first (app.api.paging): {items, next_cursor, total,
+    counts}; total and counts on the first page only. ids: just those messages, if they still match."""
     client_or_404(db, who, client_id)
-    query = select(WhatsAppMessage).where(WhatsAppMessage.client_id == client_id)
+    where = [WhatsAppMessage.client_id == client_id]
     if status in ("pending", "sent", "failed"):
-        query = query.where(WhatsAppMessage.status == status)
+        where.append(WhatsAppMessage.status == status)
     if campaign_id:
-        query = query.where(WhatsAppMessage.campaign_id == campaign_id)
-    rows = db.exec(query.order_by(WhatsAppMessage.created_at.desc()).limit(max(1, min(limit, 500)))).all()
+        where.append(WhatsAppMessage.campaign_id == campaign_id)
+    newest_first = (WhatsAppMessage.created_at.desc(), WhatsAppMessage.id.desc())
+    if ids is not None:
+        rows = db.exec(select(WhatsAppMessage).where(WhatsAppMessage.id.in_(paging.id_list(ids)), *where).order_by(*newest_first)).all()
+        return {"items": _message_rows(db, list(rows)), "next_cursor": None}
+    limit = paging.page_size(limit)
+    query = select(WhatsAppMessage).where(*where)
+    if cursor:
+        query = query.where(paging.older_than(WhatsAppMessage.created_at, WhatsAppMessage.id, cursor))
+    rows = db.exec(query.order_by(*newest_first).limit(limit + 1)).all()
+    page, next_cursor = paging.page_of(list(rows), limit, lambda m: paging.time_cursor(m.created_at, m.id))
+    out = {"items": _message_rows(db, page), "next_cursor": next_cursor}
+    if not cursor:
+        out["total"] = db.exec(select(func.count()).select_from(WhatsAppMessage).where(*where)).one()
+        out["counts"] = whatsapp.counts(db, client_id=client_id)
+    return out
+
+
+@router.get("/api/clients/{client_id}/whatsapp/counts")
+def message_counts(client_id: str, who: Principal = Depends(principal), db: Session = Depends(get_session)):
+    """How many of the client's messages are pending, sent, failed, delivered and read."""
+    client_or_404(db, who, client_id)
+    return whatsapp.counts(db, client_id=client_id)
+
+
+def _message_rows(db: Session, rows: list[WhatsAppMessage]) -> list[dict]:
     lead_ids = {m.lead_id for m in rows if m.lead_id}
     campaign_ids = {m.campaign_id for m in rows if m.campaign_id}
     leads = {x.id: x for x in db.exec(select(Lead).where(Lead.id.in_(lead_ids))).all()} if lead_ids else {}
     campaigns = {x.id: x for x in db.exec(select(Campaign).where(Campaign.id.in_(campaign_ids))).all()} if campaign_ids else {}
-    return {"items": [whatsapp.message_out(m, leads, campaigns) for m in rows], "counts": whatsapp.counts(db, client_id=client_id)}
+    return [whatsapp.message_out(m, leads, campaigns) for m in rows]
 
 
 @router.post("/api/whatsapp-messages/{message_id}/resend")
