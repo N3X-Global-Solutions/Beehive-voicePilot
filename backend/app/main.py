@@ -12,9 +12,10 @@ from pydantic import ValidationError
 
 import asyncio
 
-from app.api import auth, calls, campaigns, client_logins, clients, custom_integrations, integrations, knowledge, leads, live, meta, phone_lines, testing, usage, whatsapp
+from app.api import auth, calls, campaigns, events, client_logins, clients, custom_integrations, integrations, knowledge, leads, live, meta, phone_lines, testing, usage, whatsapp
 from app.core.accounts import seed_client_logins
 from app.core import config
+from app.core import events as live_events
 from app.core.db import init_db
 from app.core.security import AuthMiddleware
 from app.integrations.custom_tools import migrate_agent_tools
@@ -29,6 +30,8 @@ FRONTEND_DIST = config.BACKEND_DIR.parent / "frontend" / "dist"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    live_events.bind(asyncio.get_running_loop())  # live page updates are delivered on this loop
+    live_events.end_streams_on_exit()
     seed_client_logins()  # once: a portal login for every client created before logins existed
     migrate_agent_tools()  # once: tools from agents' configs move to Integrations → Custom tools
     from app.providers import catalog
@@ -60,7 +63,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for module in (auth, meta, clients, client_logins, phone_lines, testing, live, calls, usage, leads, campaigns, knowledge, integrations, custom_integrations, whatsapp):
+for module in (auth, meta, clients, client_logins, phone_lines, testing, live, calls, events, usage, leads, campaigns, knowledge, integrations, custom_integrations, whatsapp):
     app.include_router(module.router)
 
 

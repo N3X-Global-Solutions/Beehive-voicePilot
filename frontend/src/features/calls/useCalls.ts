@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react'
-import { api, type CallSession, type Client } from '@/lib/api'
+import { api, type CallRow, type Client } from '@/lib/api'
 import type { Tone } from '@/lib/colors'
+import { parseDate } from '@/lib/format'
+import { useLiveList } from '@/lib/useLiveList'
+
+/** Every call status, in the order the status filter lists them. */
+export const CALL_STATUSES = ['dialing', 'active', 'completed', 'no_answer', 'busy', 'failed'] as const
 
 export const STATUS_TONE: Record<string, Tone> = {
   completed: 'green',
@@ -34,22 +38,34 @@ export function agentIndex(clients: Client[]) {
   return map
 }
 
-/** Polls the call list; agentId limits it to one agent. `null` until the first load. */
-export function useCalls(agentId: string | undefined, refreshKey = 0, limit = 50, intervalMs = 5000) {
-  const [calls, setCalls] = useState<CallSession[] | null>(null)
-  useEffect(() => {
-    let cancelled = false
-    const load = () =>
-      api
-        .calls(agentId, limit)
-        .then((c) => !cancelled && setCalls(c))
-        .catch(() => {})
-    void load()
-    const id = setInterval(load, intervalMs)
-    return () => {
-      cancelled = true
-      clearInterval(id)
-    }
-  }, [agentId, refreshKey, limit, intervalMs])
-  return calls
+export type CallFilters = { agent_id?: string; q?: string; channel?: string; status?: string }
+
+/** Newest first, as the API lists them: start time, then id. */
+export function newestFirst(a: CallRow, b: CallRow) {
+  const byTime = parseDate(b.started_at).getTime() - parseDate(a.started_at).getTime()
+  if (byTime) return byTime
+  if (a.started_at !== b.started_at) return a.started_at < b.started_at ? 1 : -1 // same millisecond
+  return a.id < b.id ? 1 : a.id > b.id ? -1 : 0
+}
+
+/** The call logs, a page at a time (see useLiveList), kept live: rows change as calls do.
+ *  atTop: whether the top of the table is on screen, so new calls can go straight in. */
+export function useCallList(filters: CallFilters, atTop: () => boolean, pageSize?: number) {
+  return useLiveList<CallRow>({
+    query: JSON.stringify([filters, pageSize]),
+    kind: 'call',
+    fetchPage: (cursor) => api.calls({ ...filters, cursor, limit: pageSize }),
+    fetchIds: (ids) => api.calls({ ...filters, ids }),
+    compare: newestFirst,
+    relevant: (n) => !filters.agent_id || n.agent_id === filters.agent_id,
+    atTop,
+  })
+}
+
+const always = () => true
+
+/** The latest `limit` calls (and any that start while the page is open), for the overview pages'
+ *  figures. null until loaded. Updates live instead of polling. */
+export function useRecentCalls(limit: number) {
+  return useCallList({}, always, limit).items
 }

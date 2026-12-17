@@ -36,7 +36,6 @@ export function AgentWorkspace({
   const [config, setConfig] = useState<AgentConfig>(agent.config)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null)
-  const [historyKey, setHistoryKey] = useState(0)
   const dirty = name !== agent.name || JSON.stringify(config) !== JSON.stringify(agent.config)
   const voice = catalog.voices.find((v) => v.provider === agent.config.tts_provider && v.id === agent.config.voice)
   const p = agent.config
@@ -119,7 +118,7 @@ export function AgentWorkspace({
         <div className="workspace-main">
           <Tabs items={tabs} value={tab} onChange={(t) => navigate({ page: 'agent', clientId: client.id, agentId: agent.id, tab: t }, { replace: true })} />
           {tab === 'logs' ? (
-            <AgentCallLogs agent={{ agentId: agent.id, agentName: agent.name, clientId: client.id, clientName: client.name }} refreshKey={historyKey} />
+            <AgentCallLogs agent={{ agentId: agent.id, agentName: agent.name, clientId: client.id, clientName: client.name }} />
           ) : (
             <div className="card">
               <AgentConfigForm catalog={catalog} health={health} value={config} onChange={setConfig} tab={tab} />
@@ -133,7 +132,6 @@ export function AgentWorkspace({
           health={health}
           phoneLines={client.phone_lines}
           dirty={dirty}
-          onCallEnded={() => setHistoryKey((k) => k + 1)}
           onChangeProviders={() => navigate({ page: 'agent', clientId: client.id, agentId: agent.id, tab: 'providers' }, { replace: true })}
         />
       </div>

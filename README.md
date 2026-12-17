@@ -63,6 +63,12 @@ The server enforces this, not just the UI: client logins may call only the route
 
 **Existing clients get a login automatically.** The first time the server starts with this version, every client that has no login gets one with a placeholder email (`<client-name>@voicepilot.local`) and a generated password. Both show on **Clients → Portal access**: change the email to the client's real one and share the sign-in with **Copy sign-in details**. The password stays visible to the admin until the client changes it in Settings. **Reset password** or **Disable** signs the client out at once. This seeding runs once per database, so a login you delete stays deleted.
 
+### Call logs and live updates
+
+- **A page at a time.** The call logs (and an agent's *Call logs* tab) load 50 calls, newest first, and the next 50 as you scroll near the end. `GET /api/calls` returns slim rows (no transcript) with a cursor for the next page; search (agent, client, any part of the number, call id) and the channel and status filters run on the server. Opening a call fetches everything about it from `GET /api/calls/<id>`.
+- **Live, without polling.** Each open tab keeps one Server-Sent Events stream, `GET /api/events` (`backend/app/core/events.py`). When a call is saved, the stream says which call changed, and the page fetches just that row: new calls appear at the top (or behind a "1 new call" button if you've scrolled down), and a call's status changes in place when it ends. Client logins hear only about their own calls. A hidden tab stops fetching and catches up when shown again; if the stream drops, the page checks every 30 s until it reconnects.
+- **One process.** The live updates live in the app's memory, which fits the single uvicorn worker this app runs. Running more workers would need Redis or Postgres `LISTEN/NOTIFY` in between. A proxy in front must not buffer `/api/events`; `deploy/nginx-site.conf` already turns buffering off, and Caddy streams it by itself.
+
 Single-server alternative: `cd frontend && npm run build`. The backend then serves the UI at http://localhost:7860.
 
 ### Leads, campaigns and knowledge base (client portal)

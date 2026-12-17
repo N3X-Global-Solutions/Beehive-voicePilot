@@ -14,7 +14,6 @@ export function TestPanel({
   health,
   phoneLines,
   dirty,
-  onCallEnded,
   onChangeProviders,
 }: {
   agent: Agent
@@ -22,7 +21,6 @@ export function TestPanel({
   health: Health | null
   phoneLines: PhoneLine[]
   dirty?: boolean
-  onCallEnded: () => void
   onChangeProviders: () => void
 }) {
   const { isAdmin } = useSession()
@@ -91,9 +89,9 @@ export function TestPanel({
             </span>
           </div>
         ))}
-        {tab === 'browser' && <BrowserCall agent={agent} health={health} ready={missing.length === 0} onEnded={onCallEnded} />}
+        {tab === 'browser' && <BrowserCall agent={agent} health={health} ready={missing.length === 0} />}
         {tab === 'chat' && <ChatTest agent={agent} />}
-        {tab === 'phone' && <PhoneTest agent={agent} health={health} lines={phoneLines} ready={missing.length === 0} onPlaced={onCallEnded} />}
+        {tab === 'phone' && <PhoneTest agent={agent} health={health} lines={phoneLines} ready={missing.length === 0} />}
       </div>
     </aside>
   )
