@@ -11,6 +11,7 @@ from app.agents.models import AgentConfig
 from app.core.db import Agent, Lead
 from app.integrations.custom_tools import call_tools
 from app.outreach.builtin_tools import BuiltinTool, builtin_tools
+from app.outreach.callbacks import call_context
 from app.outreach.knowledge import knowledge_for, docs_for_agent
 from app.outreach.leads import lead_variables, render
 
@@ -43,10 +44,16 @@ def _about(lead: Lead, direction: str) -> str:
 
 def prepare_call(db: Session, agent: Agent, cfg: AgentConfig, lead: Lead | None = None, direction: str = "inbound", call_id: str = "") -> CallSetup:
     values = lead_variables(lead)
+    # A call back the lead asked for on WhatsApp: the campaign's own opening line, and why.
+    callback = call_context(db, call_id, lead) if direction == "outbound" and call_id else None
+    if callback is not None and callback.greeting:
+        cfg = cfg.model_copy(update={"greeting": callback.greeting})
     cfg = cfg.model_copy(update={k: render(getattr(cfg, k), values) for k in _RENDERED})
     sections = [cfg.system_prompt()]
     if lead is not None and (about := _about(lead, direction)):
         sections.append(about)
+    if callback is not None:
+        sections.append(callback.prompt)
     elif direction == "outbound":
         # Without this, a call to a number with no lead record left the model guessing, and it told
         # a caller "you contacted us" on a call the agent had placed.

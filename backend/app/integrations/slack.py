@@ -41,6 +41,7 @@ from app.agents.models import AgentConfig
 from app.core import config
 from app.core.db import (
     Agent,
+    CallbackRequest,
     CallSession,
     Campaign,
     CampaignEntry,
@@ -605,6 +606,35 @@ def notify_missed(db: Session, call: CallSession, final: bool) -> None:
         logger.warning(f"Couldn't queue the Slack missed-call note for call {call.id}: {e}")
 
 
+def notify_callback(db: Session, request: CallbackRequest) -> None:
+    """A lead tapped a call-me-back button on WhatsApp, but VoicePilot didn't call them (do not call,
+    or a late tap): a person should decide. Caller commits."""
+    try:
+        integration = connection(db, request.client_id)
+        if integration is None:
+            return
+        db.add(SyncJob(client_id=request.client_id, integration_id=integration.id, lead_id=request.lead_id, kind="callback", progress={"ref": request.id}))
+    except Exception as e:
+        logger.warning(f"Couldn't queue the Slack note for callback request {request.id}: {e}")
+
+
+def callback_message(settings: dict, request: CallbackRequest, lead: Lead | None, campaign_name: str) -> tuple[str, list[dict]]:
+    who = display_name(lead) if lead else "A lead"
+    title = f":raising_hand: *{esc(who)} tapped “{esc(request.button)}” on WhatsApp* · not called back automatically"
+    pairs = [("Phone", esc(show_phone(lead.phone if lead else "", settings.get("mask_phone", False)))), ("Tapped", _when(request.tapped_at))]
+    if campaign_name:
+        pairs.append(("Campaign", esc(campaign_name)))
+    blocks = [_section(title), _fields(pairs), _section(esc(request.detail))]
+    buttons = []
+    if lead is not None and not lead.do_not_call and lead.status not in ("queued", "calling"):
+        buttons.append(_button(":telephone_receiver: Call now", "vp_call_lead", lead.id, style="primary"))
+    if link := app_link(f"campaigns/{request.campaign_id}"):
+        buttons.append(_button("Open in VoicePilot", "vp_open", url=link))
+    if buttons:
+        blocks.append({"type": "actions", "elements": buttons})
+    return f"{who} tapped “{request.button}” on WhatsApp: not called back automatically", blocks
+
+
 def notify_campaign(db: Session, campaign: Campaign, event: str, reason: str = "") -> None:
     """A campaign started, paused or finished. Caller commits."""
     try:
@@ -729,6 +759,16 @@ async def deliver(db: Session, integration: Integration, job: SyncJob, progress:
             if not progress.get("ts"):
                 sent = await post(db, integration, _route(s, "missed"), text, blocks)
                 progress.update(ts=sent["ts"])
+            message = f"{text}. Posted."
+        elif job.kind == "callback":
+            request = db.get(CallbackRequest, progress.get("ref", ""))
+            if request is None:
+                raise LookupError("The callback request was deleted.")
+            lead = db.get(Lead, request.lead_id)
+            campaign = db.get(Campaign, request.campaign_id)
+            text, blocks = callback_message(s, request, lead, campaign.name if campaign else "")
+            if not progress.get("ts"):
+                progress["ts"] = (await post(db, integration, _route(s, "missed"), text, blocks))["ts"]
             message = f"{text}. Posted."
         elif job.kind == "campaign":
             campaign = db.get(Campaign, progress.get("ref", ""))

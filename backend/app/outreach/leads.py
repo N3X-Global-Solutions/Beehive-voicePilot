@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlmodel import Session, select
 
-from app.core.db import Campaign, CampaignEntry, CallSession, Lead
+from app.core.db import CallbackRequest, Campaign, CampaignEntry, CallSession, Lead
 
 LEAD_STATUSES = ("new", "existing", "queued", "calling", "answered", "no_answer", "unreachable")
 SOURCES = ("manual", "csv", "inbound", "crm", "sheets", "webhook")
@@ -128,9 +128,26 @@ def on_call_ended(db: Session, call: CallSession) -> None:
     entry = (
         db.exec(select(CampaignEntry).where(CampaignEntry.last_call_id == call.id)).first() if call.campaign_id else None
     )
+    # A WhatsApp "call me back" tap this call was placed for (app.outreach.callbacks).
+    request = (
+        db.exec(select(CallbackRequest).where(CallbackRequest.last_call_id == call.id)).first() if call.campaign_id else None
+    )
     # A call that failed mid-conversation still reached the person (a voicemail, no_answer, didn't).
     answered = call.status in ANSWERED_STATUSES or (call.status == "failed" and call.turns > 0)
     stamp = now()
+
+    # (Once the after-call analysis confirms a conversation, callbacks.after_conversation closes
+    # what that makes pointless: the campaign's retries, or a callback still waiting.)
+    if request is not None and request.status == "calling":
+        if answered:
+            request.status = "done"
+        elif request.attempts < request.max_attempts:
+            request.status = "retry"
+            request.next_attempt_at = stamp + timedelta(minutes=request.retry_gap_minutes)
+        else:
+            request.status = "unreachable"
+        request.updated_at = stamp
+        db.add(request)
 
     if entry is not None and entry.status == "calling":
         campaign = db.get(Campaign, entry.campaign_id)
@@ -159,6 +176,8 @@ def on_call_ended(db: Session, call: CallSession) -> None:
             from app.integrations.sync import enqueue_write_back  # avoids an import cycle at load
 
             enqueue_write_back(db, lead, call.id, "unreachable")
+    elif request is not None:
+        lead.status = "unreachable" if request.status == "unreachable" else "no_answer"
     elif lead.status in ("calling", "new", "queued"):
         lead.status = "no_answer"  # a manual call that wasn't answered
     lead.updated_at = stamp
@@ -166,8 +185,11 @@ def on_call_ended(db: Session, call: CallSession) -> None:
     if not answered:
         from app.integrations import slack, webhooks, whatsapp  # avoids an import cycle at load
 
-        # Final when no more tries are coming: a manual call, or the campaign gave up.
-        final = entry is None or entry.status == "unreachable"
+        # Final when no more tries are coming: a manual call, or the campaign (or the callback) gave up.
+        if request is not None:
+            final = request.status == "unreachable"
+        else:
+            final = entry is None or entry.status == "unreachable"
         slack.notify_missed(db, call, final=final)
         webhooks.notify_missed(db, call, final=final)
         if call.status in ("no_answer", "busy"):  # rang out or busy (not a dial error on our side)
@@ -184,6 +206,7 @@ def count_as_voicemail(db: Session, call: CallSession, summary: str = VOICEMAIL_
     recount = call.status in TERMINAL_CALL_STATUSES  # on_call_ended has seen it already
     lead = db.get(Lead, call.lead_id) if call.lead_id else None
     entry = db.exec(select(CampaignEntry).where(CampaignEntry.last_call_id == call.id)).first() if call.campaign_id else None
+    request = db.exec(select(CallbackRequest).where(CallbackRequest.last_call_id == call.id)).first() if call.campaign_id else None
     call.status = "no_answer"
     call.analysis = {"summary": summary, "outcome": VOICEMAIL, "at": now().isoformat()}
     db.add(call)
@@ -196,6 +219,8 @@ def count_as_voicemail(db: Session, call: CallSession, summary: str = VOICEMAIL_
         # Undo "answered", so on_call_ended decides again: a retry, unreachable or a missed call.
         if entry is not None and entry.status == "done":
             entry.status = "calling"
+        if request is not None and request.status == "done":
+            request.status = "calling"
         if lead is not None and lead.status == "answered":
             lead.status = "calling"
     on_call_ended(db, call)

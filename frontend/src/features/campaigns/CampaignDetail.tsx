@@ -4,13 +4,13 @@ import { Icon } from '@/components/Icon'
 import { Loading, Skeleton, TableSkeleton } from '@/components/Skeleton'
 import { Badge, EmptyState, IconChip, Spinner } from '@/components/ui'
 import { LeadModal } from '@/features/leads/LeadModal'
-import { api, type Campaign, type CampaignEntry, type Client, type EntryStatus, type WhatsAppTrigger } from '@/lib/api'
-import { formatDate } from '@/lib/format'
+import { api, type CallbackRequest, type Campaign, type CampaignEntry, type Client, type EntryStatus, type WhatsAppTrigger } from '@/lib/api'
+import { formatDate, timeAgo } from '@/lib/format'
 import { CAMPAIGN_STATUS, ENTRY_STATUS, OUTCOME, daysLabel, entryDetail, progressOf, windowLabel } from '@/lib/leads'
-import { MESSAGE_STATUS, TRIGGER_LABEL, templateLabel } from '@/lib/whatsapp'
+import { CALLBACK_ACTION, CALLBACK_STATUS, MESSAGE_STATUS, TRIGGER_LABEL, callbackDetail, templateLabel } from '@/lib/whatsapp'
 import { CampaignWhatsAppModal } from './CampaignWhatsAppModal'
 
-type Detail = Campaign & { entries: CampaignEntry[] }
+type Detail = Campaign & { entries: CampaignEntry[]; callbacks: CallbackRequest[] }
 
 const ENTRY_FILTERS: { id: EntryStatus | ''; label: string }[] = [
   { id: '', label: 'All' },
@@ -50,6 +50,19 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
       clearInterval(t)
     }
   }, [id, tick])
+
+  const cancelCallback = async (r: CallbackRequest) => {
+    if (!confirm(`Don’t call ${r.lead.name || r.lead.phone} back?`)) return
+    setBusy(r.id)
+    try {
+      await api.cancelCallback(r.id)
+      setTick((n) => n + 1)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy('')
+    }
+  }
 
   const act = async (action: 'pause' | 'resume' | 'cancel') => {
     if (action === 'cancel' && !confirm('Cancel this campaign? Calls in progress finish; leads not called yet go back to new.')) return
@@ -134,6 +147,11 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
   const waChoices = Object.entries(c.whatsapp ?? {}) as [WhatsAppTrigger, NonNullable<Campaign['whatsapp'][WhatsAppTrigger]>][]
   const waTotal = c.whatsapp_stats.sent + c.whatsapp_stats.failed + c.whatsapp_stats.pending
   const showWhatsApp = waChoices.length > 0 || waTotal > 0
+  const cb = c.callback
+  const cbs = c.callback_stats.by_status
+  const cbWaiting = (cbs.queued ?? 0) + (cbs.retry ?? 0) + (cbs.calling ?? 0)
+  const cbButtons = Object.entries(cb.buttons).filter(([, a]) => a !== 'none')
+  const cbCalls = cbButtons.some(([, a]) => a === 'call')
   const tiles: { label: string; value: number; tone?: string }[] = [
     { label: 'Leads', value: c.total },
     { label: 'Answered', value: s.done ?? 0, tone: 'green' },
@@ -194,6 +212,14 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
         </div>
       </div>
 
+      {c.status === 'paused' && cbWaiting > 0 && (
+        <div className="banner tone-amber">
+          <Icon name="phone" />
+          <span className="grow">
+            {cbWaiting} lead{cbWaiting === 1 ? '' : 's'} asked on WhatsApp to be called back. Callbacks wait while the campaign is paused: resume it to call them.
+          </span>
+        </div>
+      )}
       {c.status === 'paused' && c.last_error && (
         <div className="banner tone-amber">
           <Icon name="alert" /> <span className="grow">{c.last_error}</span>
@@ -269,7 +295,112 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
             ))}
           </div>
         )}
+        {cb.enabled && cbButtons.length > 0 && (
+          <div className="wa-choices wa-taps-summary">
+            {cbButtons.map(([button, a]) => (
+              <span key={button} className="wa-choice">
+                <span className="muted">Tap “{button}”</span>
+                <Icon name="arrowRight" size={13} />
+                <span>{CALLBACK_ACTION[a]}</span>
+              </span>
+            ))}
+            {cbCalls && (
+              <span className="faint small">
+                {cb.after_hours === 'now' ? 'Any hour' : 'In calling hours'} · within {cb.valid_days} day{cb.valid_days === 1 ? '' : 's'} · {cb.max_attempts} call{cb.max_attempts === 1 ? '' : 's'} per tap
+              </span>
+            )}
+          </div>
+        )}
       </div>
+
+      {(c.callbacks.length > 0 || (cb.enabled && cbCalls)) && (
+        <div className="card">
+          <div className="card-head">
+            <div className="grow">
+              <h3>Call-me-back taps</h3>
+              <p>
+                {c.callbacks.length === 0
+                  ? 'Leads who tap a call-me-back button on WhatsApp show up here and are called first, even after the campaign finishes.'
+                  : [
+                      `${c.callbacks.length} tap${c.callbacks.length === 1 ? '' : 's'}`,
+                      cbWaiting && `${cbWaiting} to call`,
+                      cbs.done && `${cbs.done} answered`,
+                      c.callback_stats.interested && `${c.callback_stats.interested} interested`,
+                      cbs.unreachable && `${cbs.unreachable} unreachable`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+              </p>
+            </div>
+          </div>
+          {c.callbacks.length > 0 && (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Lead</th>
+                    <th>Tapped</th>
+                    <th>Status</th>
+                    <th className="num">Calls</th>
+                    <th>Outcome</th>
+                    <th>Details</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {c.callbacks.map((r) => {
+                    const rs = CALLBACK_STATUS[r.status]
+                    const detail = callbackDetail(r)
+                    return (
+                      <tr key={r.id} className="clickable" onClick={() => client && setOpenLead(r.lead_id)}>
+                        <td>
+                          <span className="cell-title" style={{ display: 'block' }}>
+                            {r.lead.name || r.lead.phone}
+                          </span>
+                          {r.lead.name && <span className="cell-sub mono">{r.lead.phone}</span>}
+                        </td>
+                        <td>
+                          <span style={{ display: 'block' }}>“{r.button}”</span>
+                          <span className="cell-sub" title={formatDate(r.tapped_at, true)}>
+                            {timeAgo(r.tapped_at)}
+                            {r.reply_status && ` · reply ${r.reply_status === 'pending' ? 'queued' : r.reply_status}`}
+                          </span>
+                        </td>
+                        <td>
+                          <Badge tone={rs.tone} dot>
+                            {rs.label}
+                          </Badge>
+                        </td>
+                        <td className="num">
+                          {r.attempts}/{r.max_attempts}
+                        </td>
+                        <td>{r.outcome ? <Badge tone={OUTCOME[r.outcome].tone}>{OUTCOME[r.outcome].label}</Badge> : <span className="faint">–</span>}</td>
+                        <td className="muted small entry-detail" title={detail}>
+                          {detail || <span className="faint">–</span>}
+                        </td>
+                        <td className="num">
+                          {(r.status === 'queued' || r.status === 'retry') && (
+                            <button
+                              className="btn btn-ghost btn-sm"
+                              onClick={(ev) => {
+                                ev.stopPropagation()
+                                void cancelCallback(r)
+                              }}
+                              disabled={busy === r.id}
+                            >
+                              {busy === r.id ? <Spinner /> : null} Cancel
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="card">
         <div className="table-toolbar">
@@ -332,6 +463,7 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
                           ) : (
                             <span className="faint">–</span>
                           )}
+                          {e.tapped && <span className="cell-sub">Tapped “{e.tapped}”</span>}
                         </td>
                       )}
                       <td className="muted small entry-detail" title={detail}>

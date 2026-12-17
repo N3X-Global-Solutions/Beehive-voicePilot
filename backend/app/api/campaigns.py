@@ -2,16 +2,18 @@
 
 import re
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.api.deps import agent_or_404, client_or_404, line_or_404
-from app.core.db import Agent, CallSession, Campaign, CampaignEntry, Lead, PhoneLine, WhatsAppMessage, get_session
+from app.core.db import Agent, CallbackRequest, CallSession, Campaign, CampaignEntry, Lead, PhoneLine, WhatsAppMessage, get_session
 from app.core.security import Principal, principal
 from app.integrations import whatsapp
-from app.outreach import campaigns
+from app.outreach import callbacks, campaigns
 from app.outreach.leads import SOURCES, aware, now
 
 router = APIRouter(tags=["campaigns"])
@@ -46,6 +48,28 @@ def _whatsapp_choices(db: Session, client_id: str, choices: dict[str, WhatsAppCh
         raise HTTPException(422, str(e)) from e
 
 
+class CallbackIn(BaseModel):
+    """What a tap on a quick-reply button of the campaign's WhatsApp messages does (app.outreach.callbacks)."""
+
+    enabled: bool = False
+    buttons: dict[str, Literal["call", "not_interested", "stop", "none"]] = Field(default_factory=dict)  # button text -> action
+    after_hours: Literal["wait", "now"] = "wait"  # tapped outside calling hours: wait for them | call right away
+    valid_days: int = Field(default=7, ge=1, le=30)  # a later tap isn't called back
+    max_attempts: int = Field(default=2, ge=1, le=3)  # calls per tap, including the first
+    retry_gap_minutes: int = Field(default=15, ge=5, le=240)
+    greeting: str = Field(default="", max_length=callbacks.GREETING_CHARS)
+    reply_now: str = Field(default=callbacks.DEFAULT_REPLY_NOW, max_length=callbacks.REPLY_CHARS)
+    reply_later: str = Field(default=callbacks.DEFAULT_REPLY_LATER, max_length=callbacks.REPLY_CHARS)
+    reply_late: str = Field(default="", max_length=callbacks.REPLY_CHARS)
+
+
+def _callback_settings(db: Session, client_id: str, choices: dict, settings: dict | None) -> dict:
+    try:
+        return callbacks.clean_settings(db, client_id, choices, settings)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
 class CampaignIn(LeadFilterIn):
     name: str = Field(min_length=1, max_length=120)
     agent_id: str
@@ -59,6 +83,7 @@ class CampaignIn(LeadFilterIn):
     max_attempts: int = Field(default=3, ge=1, le=5)
     retry_gap_minutes: int = Field(default=120, ge=15, le=1440)
     whatsapp: dict[str, WhatsAppChoice] = Field(default_factory=dict)  # trigger -> template
+    callback: CallbackIn = Field(default_factory=CallbackIn)  # what tapping their buttons does
 
     @field_validator("window_start", "window_end")
     @classmethod
@@ -93,12 +118,17 @@ def campaign_out(db: Session, campaign: Campaign) -> dict:
     line = db.get(PhoneLine, campaign.line_id)
     stamp = now()
     waiting = campaign.status == "running" and not campaigns.in_window(campaign, stamp)
+    rows = db.exec(select(CallbackRequest.status, func.count()).where(CallbackRequest.campaign_id == campaign.id).group_by(CallbackRequest.status)).all()
+    interested = db.exec(select(func.count()).select_from(CallbackRequest).where(CallbackRequest.campaign_id == campaign.id, CallbackRequest.outcome == "interested")).one()
     return {
         **campaign.model_dump(),
+        "callback": callbacks.settings_of(campaign),
         "agent_name": agent.name if agent else "Deleted agent",
         "line_number": line.number if line else "Deleted number",
         "stats": campaigns.stats(db, campaign.id),
         "whatsapp_stats": whatsapp.counts(db, campaign_id=campaign.id),
+        # Leads who tapped a call-me-back button: by status, and how many turned out interested.
+        "callback_stats": {"by_status": {status: n for status, n in rows}, "interested": interested},
         # Running but outside its calling hours: when calls start again.
         "next_window_at": campaigns.next_window_start(campaign, stamp) if waiting else None,
     }
@@ -127,6 +157,7 @@ def create_campaign(client_id: str, body: CampaignIn, who: Principal = Depends(p
     start, end = _minutes(body.window_start), _minutes(body.window_end)
     if end - start < 30:
         raise HTTPException(422, "The calling window must be at least 30 minutes, and end after it starts.")
+    choices = _whatsapp_choices(db, client_id, body.whatsapp)
     campaign = Campaign(
         client_id=client_id,
         name=body.name.strip(),
@@ -140,7 +171,8 @@ def create_campaign(client_id: str, body: CampaignIn, who: Principal = Depends(p
         max_attempts=body.max_attempts,
         retry_gap_minutes=body.retry_gap_minutes,
         always_on=body.always_on,
-        whatsapp=_whatsapp_choices(db, client_id, body.whatsapp),
+        whatsapp=choices,
+        callback=_callback_settings(db, client_id, choices, body.callback.model_dump()),
     )
     campaign = campaigns.create(db, campaign, body.sources, body.created_after)
     return campaign_out(db, campaign)
@@ -153,10 +185,15 @@ def get_campaign(campaign_id: str, who: Principal = Depends(principal), db: Sess
     leads = {x.id: x for x in db.exec(select(Lead).where(Lead.id.in_([e.lead_id for e in entries]))).all()} if entries else {}
     call_ids = [e.last_call_id for e in entries if e.last_call_id]
     calls = {c.id: c for c in db.exec(select(CallSession).where(CallSession.id.in_(call_ids))).all()} if call_ids else {}
-    # Each lead's latest WhatsApp message from this campaign.
+    # Each lead's latest WhatsApp template from this campaign, and the last button they tapped.
     sent: dict[str, WhatsAppMessage] = {}
+    tapped: dict[str, WhatsAppMessage] = {}
     for m in db.exec(select(WhatsAppMessage).where(WhatsAppMessage.campaign_id == campaign.id).order_by(WhatsAppMessage.created_at)).all():
+        if m.kind == "text":
+            continue
         sent[m.lead_id] = m
+        if m.reply and (m.lead_id not in tapped or aware(m.replied_at) >= aware(tapped[m.lead_id].replied_at)):
+            tapped[m.lead_id] = m
     rows = []
     for e in entries:
         lead = leads.get(e.lead_id)
@@ -169,6 +206,7 @@ def get_campaign(campaign_id: str, who: Principal = Depends(principal), db: Sess
                 "last_call_status": call.status if call else "",
                 "last_call_error": call.error if call else "",
                 "whatsapp": {"status": message.status, "trigger": message.trigger, "template": message.template, "error": message.error} if message else None,
+                "tapped": tapped[e.lead_id].reply if e.lead_id in tapped else "",
                 "lead": {
                     "id": e.lead_id,
                     "name": " ".join(p for p in (lead.first_name, lead.last_name) if p) if lead else "Deleted lead",
@@ -177,7 +215,24 @@ def get_campaign(campaign_id: str, who: Principal = Depends(principal), db: Sess
                 },
             }
         )
-    return {**campaign_out(db, campaign), "entries": rows}
+    return {**campaign_out(db, campaign), "entries": rows, "callbacks": _callback_rows(db, campaign.id)}
+
+
+def _callback_rows(db: Session, campaign_id: str, limit: int = 500) -> list[dict]:
+    """The campaign's call-me-back taps, newest first."""
+    requests = db.exec(select(CallbackRequest).where(CallbackRequest.campaign_id == campaign_id).order_by(CallbackRequest.created_at.desc()).limit(limit)).all()
+    if not requests:
+        return []
+    leads = {x.id: x for x in db.exec(select(Lead).where(Lead.id.in_({r.lead_id for r in requests}))).all()}
+    call_ids = {r.last_call_id for r in requests if r.last_call_id}
+    calls = {c.id: c for c in db.exec(select(CallSession).where(CallSession.id.in_(call_ids))).all()} if call_ids else {}
+    reply_ids = {r.reply_message_id for r in requests if r.reply_message_id}
+    replies = {m.id: m for m in db.exec(select(WhatsAppMessage).where(WhatsAppMessage.id.in_(reply_ids))).all()} if reply_ids else {}
+    out = []
+    for r in requests:
+        call, reply = calls.get(r.last_call_id), replies.get(r.reply_message_id)
+        out.append(callbacks.request_out(r, leads.get(r.lead_id), call.status if call else "", whatsapp.message_state(reply) if reply else ""))
+    return out
 
 
 @router.post("/api/campaigns/{campaign_id}/{action}")
@@ -190,14 +245,35 @@ def campaign_action(campaign_id: str, action: str, who: Principal = Depends(prin
 
 class CampaignWhatsAppIn(BaseModel):
     whatsapp: dict[str, WhatsAppChoice] = Field(default_factory=dict)
+    callback: CallbackIn | None = None  # None keeps the current button-tap settings
 
 
 @router.put("/api/campaigns/{campaign_id}/whatsapp")
 def update_campaign_whatsapp(campaign_id: str, body: CampaignWhatsAppIn, who: Principal = Depends(principal), db: Session = Depends(get_session)):
-    """Change which WhatsApp template goes out for which call outcome. Applies to calls that end from now on."""
+    """Change which WhatsApp template goes out for which call outcome, and what tapping their buttons
+    does. Applies to calls that end and buttons tapped from now on; callbacks already waiting keep
+    the hours and tries they were given."""
     campaign = _campaign_or_404(db, campaign_id, who)
-    campaign.whatsapp = _whatsapp_choices(db, campaign.client_id, body.whatsapp)
+    choices = _whatsapp_choices(db, campaign.client_id, body.whatsapp)
+    settings = body.callback.model_dump() if body.callback is not None else campaign.callback
+    campaign.callback = _callback_settings(db, campaign.client_id, choices, settings)
+    campaign.whatsapp = choices
     db.add(campaign)
     db.commit()
     db.refresh(campaign)
     return campaign_out(db, campaign)
+
+
+@router.post("/api/callbacks/{request_id}/cancel")
+def cancel_callback(request_id: str, who: Principal = Depends(principal), db: Session = Depends(get_session)):
+    """Don't call this lead back after all (only while the call hasn't started)."""
+    request = db.get(CallbackRequest, request_id)
+    if request is None or not (who.is_admin or who.client_id == request.client_id):
+        raise HTTPException(404, "Callback not found")
+    if request.status not in ("queued", "retry"):
+        raise HTTPException(409, "Only a callback that is still waiting can be cancelled.")
+    request.status, request.detail, request.updated_at = "cancelled", "Cancelled by you.", now()
+    db.add(request)
+    db.commit()
+    lead = db.get(Lead, request.lead_id)
+    return callbacks.request_out(request, lead)

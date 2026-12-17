@@ -2,19 +2,27 @@ import { useEffect, useState } from 'react'
 import type { Navigate } from '@/app/routes'
 import { Icon } from '@/components/Icon'
 import { Loading, Skeleton } from '@/components/Skeleton'
-import { api, type WhatsAppChoices, type WhatsAppOverview, type WhatsAppTrigger, type WhatsAppWhen } from '@/lib/api'
-import { templateLabel } from '@/lib/whatsapp'
+import { api, type CallbackSettings, type WhatsAppChoices, type WhatsAppOverview, type WhatsAppTrigger, type WhatsAppWhen } from '@/lib/api'
+import { quickReplies, templateLabel, withGuesses } from '@/lib/whatsapp'
+import { WhatsAppButtonTaps } from './WhatsAppButtonTaps'
 
-/** A campaign's WhatsApp follow-ups: which approved template a lead gets when its call ends a certain way. */
+/**
+ * A campaign's WhatsApp follow-ups: which approved template a lead gets when its call ends a certain
+ * way, and what tapping a quick-reply button on those messages does (call them back...).
+ */
 export function WhatsAppFollowUps({
   clientId,
   value,
   onChange,
+  callback,
+  onCallbackChange,
   navigate,
 }: {
   clientId: string
   value: WhatsAppChoices
   onChange: (value: WhatsAppChoices) => void
+  callback: CallbackSettings
+  onCallbackChange: (value: CallbackSettings) => void
   navigate: Navigate
 }) {
   const [data, setData] = useState<WhatsAppOverview | null>(null)
@@ -62,6 +70,8 @@ export function WhatsAppFollowUps({
     if (t) next[trigger] = { name: t.name, language: t.language, ...(trigger === 'not_answered' ? { when: value.not_answered?.when ?? 'final' } : {}) }
     else delete next[trigger]
     onChange(next)
+    // A newly picked template's buttons get a first guess, so what's shown is what's saved.
+    if (callback.enabled) onCallbackChange(withGuesses(callback, quickReplies(data.templates, next)))
   }
 
   return (
@@ -111,6 +121,7 @@ export function WhatsAppFollowUps({
             ? `${notReady} more template${notReady === 1 ? '' : 's'} need setup on the WhatsApp page.`
             : ''}
       </p>
+      <WhatsAppButtonTaps templates={data.templates} choices={value} value={callback} onChange={onCallbackChange} />
     </div>
   )
 }

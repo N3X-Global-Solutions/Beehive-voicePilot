@@ -383,6 +383,8 @@ export type Campaign = {
   stats: { by_status: Partial<Record<EntryStatus, number>>; outcomes: Partial<Record<CallOutcome, number>> }
   whatsapp: WhatsAppChoices // which template goes out after which call ending
   whatsapp_stats: WhatsAppCounts
+  callback: CallbackSettings // what tapping a quick-reply button on those messages does
+  callback_stats: { by_status: Partial<Record<CallbackStatus, number>>; interested: number }
 }
 
 export type CampaignEntry = {
@@ -398,6 +400,48 @@ export type CampaignEntry = {
   updated_at: string
   lead: { id: string; name: string; phone: string; summary: string }
   whatsapp: { status: WhatsAppMessageStatus; trigger: WhatsAppTrigger; template: string; error: string } | null // its latest WhatsApp message
+  tapped: string // the quick-reply button the lead last tapped on it ("" if none)
+}
+
+// ---------------------------------------------------------------- WhatsApp call-me-back taps (backend: app/outreach/callbacks.py)
+
+/** What a quick-reply button does when a lead taps it. */
+export type CallbackAction = 'call' | 'not_interested' | 'stop' | 'none'
+
+/** A campaign's settings for taps on the quick-reply buttons of its WhatsApp messages. */
+export type CallbackSettings = {
+  enabled: boolean
+  buttons: Record<string, CallbackAction> // button text -> action
+  after_hours: 'wait' | 'now' // tapped outside calling hours: wait for them, or call right away
+  valid_days: number // a later tap isn't called back
+  max_attempts: number // calls per tap, including the first
+  retry_gap_minutes: number
+  greeting: string // what the agent says first on a callback ("" = its usual greeting)
+  reply_now: string // reply when the call goes out now
+  reply_later: string // reply when it waits for calling hours; {{call_time}} says when
+  reply_late: string // reply to a tap after valid_days ("" = none)
+}
+
+export type CallbackStatus = 'queued' | 'calling' | 'retry' | 'done' | 'unreachable' | 'skipped' | 'cancelled'
+
+/** A lead who tapped a call-me-back button, and how calling them back went. */
+export type CallbackRequest = {
+  id: string
+  campaign_id: string
+  lead_id: string
+  button: string
+  tapped_at: string
+  status: CallbackStatus
+  detail: string // why it was skipped or cancelled, or the last dial error
+  any_time: boolean
+  attempts: number
+  max_attempts: number
+  next_attempt_at: string | null
+  last_call_id: string
+  last_call_status: string
+  outcome: CallOutcome | ''
+  reply_status: '' | 'pending' | 'sent' | 'delivered' | 'read' | 'failed' // of the "we'll call you" reply
+  lead: { id: string; name: string; phone: string; summary: string }
 }
 
 export type CampaignInput = {
@@ -415,6 +459,7 @@ export type CampaignInput = {
   max_attempts: number
   retry_gap_minutes: number
   whatsapp: WhatsAppChoices
+  callback: CallbackSettings
 }
 
 export type CampaignPreview = {
@@ -504,7 +549,8 @@ export type WhatsAppMessage = {
   lead_id: string
   lead_name: string
   call_id: string
-  trigger: WhatsAppTrigger | 'test'
+  trigger: WhatsAppTrigger | 'reply' | 'test' // reply: the text sent back when a lead tapped a button
+  kind: 'template' | 'text'
   to_phone: string
   template: string
   language: string
@@ -520,6 +566,8 @@ export type WhatsAppMessage = {
   delivered_at: string | null // from Meta's webhook (delivery reports)
   read_at: string | null
   failed_at: string | null
+  reply: string // the quick-reply button the lead last tapped on this message
+  replied_at: string | null
 }
 
 export type KnowledgeDoc = {
@@ -795,14 +843,15 @@ export const api = {
   callLead: (id: string, agent_id: string, line_id: string) =>
     request<{ call_session_id: string }>(`/api/leads/${id}/call`, { method: 'POST', body: JSON.stringify({ agent_id, line_id }) }),
   campaigns: (clientId: string) => request<Campaign[]>(`/api/campaigns?client_id=${encodeURIComponent(clientId)}`),
-  campaign: (id: string) => request<Campaign & { entries: CampaignEntry[] }>(`/api/campaigns/${id}`),
+  campaign: (id: string) => request<Campaign & { entries: CampaignEntry[]; callbacks: CallbackRequest[] }>(`/api/campaigns/${id}`),
   previewCampaign: (clientId: string, filters: { sources: LeadSource[]; created_after: string | null }) =>
     request<CampaignPreview>(`/api/clients/${clientId}/campaigns/preview`, { method: 'POST', body: JSON.stringify(filters) }),
   createCampaign: (clientId: string, campaign: CampaignInput) =>
     request<Campaign>(`/api/clients/${clientId}/campaigns`, { method: 'POST', body: JSON.stringify(campaign) }),
   campaignAction: (id: string, action: 'pause' | 'resume' | 'cancel') => request<Campaign>(`/api/campaigns/${id}/${action}`, { method: 'POST' }),
-  updateCampaignWhatsApp: (id: string, whatsapp: WhatsAppChoices) =>
-    request<Campaign>(`/api/campaigns/${id}/whatsapp`, { method: 'PUT', body: JSON.stringify({ whatsapp }) }),
+  updateCampaignWhatsApp: (id: string, whatsapp: WhatsAppChoices, callback: CallbackSettings) =>
+    request<Campaign>(`/api/campaigns/${id}/whatsapp`, { method: 'PUT', body: JSON.stringify({ whatsapp, callback }) }),
+  cancelCallback: (id: string) => request<CallbackRequest>(`/api/callbacks/${id}/cancel`, { method: 'POST' }),
   whatsapp: (clientId: string) => request<WhatsAppOverview>(`/api/clients/${clientId}/whatsapp`),
   saveWhatsApp: (clientId: string, account: WhatsAppAccountInput) =>
     request<WhatsAppOverview>(`/api/clients/${clientId}/whatsapp`, { method: 'PUT', body: JSON.stringify(account) }),

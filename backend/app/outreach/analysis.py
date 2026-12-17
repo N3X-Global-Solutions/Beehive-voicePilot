@@ -109,9 +109,11 @@ async def analyze_call(call_id: str) -> None:
                 call.analysis = {"error": "The summary could not be generated.", "at": now().isoformat()}
                 db.add(call)
             from app.integrations import slack, webhooks
+            from app.outreach import callbacks
 
             slack.notify_call(db, call)  # posted without a summary
             webhooks.notify_call(db, call)
+            callbacks.after_conversation(db, call)  # someone spoke: most likely the person
             db.commit()
             return
 
@@ -152,9 +154,11 @@ async def analyze_call(call_id: str) -> None:
 
             enqueue_write_back(db, lead, call.id, "call_result")
         from app.integrations import slack, webhooks, whatsapp  # avoids an import cycle at load
+        from app.outreach import callbacks
 
         slack.notify_call(db, call)
         webhooks.notify_call(db, call)
         whatsapp.queue_for_call(db, call, analysis["outcome"])
+        callbacks.after_conversation(db, call, analysis["outcome"])
         db.commit()
         logger.info(f"[{call_id}] analysed: {analysis['outcome']}")

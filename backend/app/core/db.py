@@ -176,6 +176,9 @@ class Campaign(SQLModel, table=True):
     # its call ends this way. {trigger: {"name": template name, "language": code}}; trigger is
     # not_answered or an outcome. Empty = no WhatsApp messages.
     whatsapp: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    # What a tap on a quick-reply button of those messages does (app.outreach.callbacks): call the
+    # lead back, mark them not interested or stop calling them. Empty = taps are only logged.
+    callback: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     total: int = 0
     fail_streak: int = 0  # dial errors in a row; 3 pauses the campaign
     last_error: str = ""
@@ -386,15 +389,19 @@ class WhatsAppAccount(SQLModel, table=True):
 
 
 class WhatsAppMessage(SQLModel, table=True):
-    """One WhatsApp template message to one lead: queued when a campaign call ends, sent by a
-    background worker with retries, and kept as the log on the WhatsApp page."""
+    """One WhatsApp message to one lead: a template queued when a campaign call ends, or a text
+    reply to a button the lead tapped. Sent by a background worker with retries, and kept as the
+    log on the WhatsApp page."""
 
     id: str = Field(default_factory=_id, primary_key=True)
     client_id: str = Field(index=True)
     campaign_id: str = Field(default="", index=True)
     lead_id: str = Field(default="", index=True)
     call_id: str = ""
-    trigger: str = ""  # not_answered | an outcome (interested, callback...) | test
+    # template | text (a plain reply, allowed for 24 hours after the lead wrote or tapped a button;
+    # its text is in preview)
+    kind: str = "template"
+    trigger: str = ""  # not_answered | an outcome (interested, callback...) | reply (to a button tap) | test
     # "<campaign id>:<lead id>" so a lead gets at most one follow-up per campaign; "" for tests.
     dedupe_key: str = Field(default="", index=True)
     to_phone: str = ""  # E.164
@@ -416,6 +423,40 @@ class WhatsAppMessage(SQLModel, table=True):
     delivered_at: datetime | None = None
     read_at: datetime | None = None
     failed_at: datetime | None = None
+    # The quick-reply button the lead last tapped on this message (from Meta's webhook).
+    reply: str = ""
+    replied_at: datetime | None = None
+    reply_id: str = ""  # Meta's id for that tap, so a webhook Meta sends twice is handled once
+
+
+class CallbackRequest(SQLModel, table=True):
+    """A lead asked to be called back by tapping a button such as "Interested" on a campaign's
+    WhatsApp message (app.outreach.callbacks). The campaign runner calls them with the campaign's
+    agent and number, before the campaign's other leads, and even after the campaign has ended."""
+
+    id: str = Field(default_factory=_id, primary_key=True)
+    client_id: str = Field(index=True)
+    campaign_id: str = Field(index=True)
+    lead_id: str = Field(index=True)
+    message_id: str = ""  # the WhatsAppMessage they tapped the button on
+    reply_id: str = Field(default="", index=True)  # Meta's id for the tap: one request per tap
+    button: str = ""  # the button's text, e.g. "Interested"
+    tapped_at: datetime = Field(default_factory=_now)
+    # queued | calling | retry | done (answered) | unreachable | skipped (not called: why in
+    # detail) | cancelled
+    status: str = Field(default="queued", index=True)
+    detail: str = ""  # why it was skipped or cancelled, or the last dial error
+    # Copied from the campaign when they tapped, so the call keeps the promise the reply made.
+    any_time: bool = False  # call even outside the campaign's calling hours
+    max_attempts: int = 2  # calls for this tap, including the first
+    retry_gap_minutes: int = 15
+    attempts: int = 0
+    next_attempt_at: datetime | None = None
+    last_call_id: str = Field(default="", index=True)
+    outcome: str = ""  # from the answered call's after-call analysis
+    reply_message_id: str = ""  # the WhatsAppMessage that told them when we'd call
+    created_at: datetime = Field(default_factory=_now, index=True)
+    updated_at: datetime = Field(default_factory=_now)
 
 
 class UsageCharge(SQLModel, table=True):
@@ -464,6 +505,10 @@ def init_db() -> None:
         conn.execute(text("UPDATE callsession SET campaign_id = '' WHERE campaign_id IS NULL"))
         conn.execute(text("UPDATE campaign SET always_on = 0 WHERE always_on IS NULL"))
         conn.execute(text("UPDATE campaign SET whatsapp = '{}' WHERE whatsapp IS NULL"))
+        conn.execute(text("UPDATE campaign SET callback = '{}' WHERE callback IS NULL"))
+        conn.execute(text("UPDATE whatsappmessage SET kind = 'template' WHERE kind IS NULL"))
+        conn.execute(text("UPDATE whatsappmessage SET reply = '' WHERE reply IS NULL"))
+        conn.execute(text("UPDATE whatsappmessage SET reply_id = '' WHERE reply_id IS NULL"))
         conn.execute(text("UPDATE syncjob SET progress = '{}' WHERE progress IS NULL"))
         # create_all() doesn't add indexes to tables that already existed.
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_callsession_lead_id ON callsession (lead_id)"))

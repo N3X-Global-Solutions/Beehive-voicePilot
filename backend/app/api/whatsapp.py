@@ -218,7 +218,7 @@ def resend_message(message_id: str, who: Principal = Depends(principal), db: Ses
         raise HTTPException(400, "Only a failed message can be sent again.")
     if why := whatsapp.resend_blocked(message):
         raise HTTPException(409, why)
-    if message.attempts == 0:
+    if message.attempts == 0 and message.kind != "text":
         # It never got as far as Meta (template gone, a variable empty, WhatsApp disconnected):
         # build it again with today's settings.
         account = _account_or_404(db, message.client_id)
