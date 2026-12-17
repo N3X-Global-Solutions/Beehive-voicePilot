@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSession } from '@/app/session'
 import { Icon } from '@/components/Icon'
 import { SkeletonRows, type SkelColumn } from '@/components/Skeleton'
 import { Avatar, Badge, Dot } from '@/components/ui'
-import type { CallSession } from '@/lib/api'
+import type { CallRow } from '@/lib/api'
 import { duration, inr, latencyTone, ms, parseDate } from '@/lib/format'
 import { OUTCOME } from '@/lib/leads'
 import { CallDetailsModal } from './CallDetailsModal'
@@ -18,8 +18,11 @@ export function CallTable({
   onOpenAgent,
   compact,
   loadingRows = 8,
+  reloading,
+  total,
+  onNearEnd,
 }: {
-  calls: CallSession[] | null
+  calls: CallRow[] | null
   agents?: Map<string, AgentRef>
   /** The agent, when the table lists a single agent's calls (no Agent column). */
   agent?: AgentRef
@@ -27,6 +30,12 @@ export function CallTable({
   compact?: boolean
   /** Placeholder rows while loading. */
   loadingRows?: number
+  /** New filters are loading: these rows are about to be replaced. */
+  reloading?: boolean
+  /** All calls matching, when more than the loaded rows ("Call 3 of 1,240"). */
+  total?: number | null
+  /** The details dialog moved close to the last loaded call: time to load the next page. */
+  onNearEnd?: () => void
 }) {
   const { isAdmin } = useSession() // provider cost is administrator-only
   const [openId, setOpenId] = useState<string | null>(null)
@@ -35,6 +44,10 @@ export function CallTable({
   const showTurns = !(compact && showAgent)
   const openIndex = openId && calls ? calls.findIndex((c) => c.id === openId) : -1
   const open = calls && openIndex >= 0 ? calls[openIndex] : null
+  const loaded = calls?.length ?? 0
+  useEffect(() => {
+    if (openIndex >= 0 && openIndex >= loaded - 3) onNearEnd?.()
+  }, [openIndex, loaded, onNearEnd])
   const placeholders: SkelColumn[] = [
     { cell: 'pair' },
     ...(showAgent ? [{ cell: 'avatar' as const }] : []),
@@ -48,7 +61,7 @@ export function CallTable({
   ]
 
   return (
-    <div className="table-wrap" aria-busy={calls === null || undefined}>
+    <div className={`table-wrap${reloading ? ' is-reloading' : ''}`} aria-busy={calls === null || reloading || undefined}>
       {calls === null && <span className="sr-only">Loading calls…</span>}
       <table className={compact ? 'compact' : undefined}>
         <thead>
@@ -143,7 +156,7 @@ export function CallTable({
         <CallDetailsModal
           call={open}
           agent={agents?.get(open.agent_id) ?? agent}
-          position={{ index: openIndex, total: calls.length }}
+          position={{ index: openIndex, total: Math.max(total ?? 0, calls.length) }}
           onPrev={openIndex > 0 ? () => setOpenId(calls[openIndex - 1].id) : undefined}
           onNext={openIndex < calls.length - 1 ? () => setOpenId(calls[openIndex + 1].id) : undefined}
           onOpenAgent={

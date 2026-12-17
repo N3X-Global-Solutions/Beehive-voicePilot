@@ -41,7 +41,7 @@ const STATE_LABEL: Record<string, string> = {
 }
 
 /** Talk to the agent from the browser over WebRTC, with live transcript, latency and cost. */
-export function BrowserCall({ agent, health, ready, onEnded }: { agent: Agent; health: Health | null; ready: boolean; onEnded: () => void }) {
+export function BrowserCall({ agent, health, ready }: { agent: Agent; health: Health | null; ready: boolean }) {
   const clientRef = useRef<PipecatClient | null>(null)
   const probeRef = useRef<PerceivedLatencyProbe | null>(null)
   const audioRef = useRef<HTMLAudioElement>(null)
@@ -137,8 +137,7 @@ export function BrowserCall({ agent, health, ready, onEnded }: { agent: Agent; h
         onError: (m) => setError(JSON.stringify(m.data ?? m)),
         onDisconnected: () => {
           probe.stop()
-          setState('disconnected')
-          setTimeout(onEnded, 1500) // the backend saves the call when the pipeline ends
+          setState('disconnected') // the call logs update live once the backend saves the call
         },
       },
     })

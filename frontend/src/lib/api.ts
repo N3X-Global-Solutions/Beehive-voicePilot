@@ -314,6 +314,32 @@ export type CallSession = {
   analysis: CallAnalysis | null
 }
 
+/** A row of the call logs (GET /api/calls): the table's columns. api.call(id) has everything else. */
+export type CallRow = Pick<
+  CallSession,
+  | 'id'
+  | 'agent_id'
+  | 'channel'
+  | 'direction'
+  | 'phone_number'
+  | 'status'
+  | 'started_at'
+  | 'ended_at'
+  | 'duration_secs'
+  | 'turns'
+  | 'latency_avg_ms'
+  | 'latency_p95_ms'
+  | 'cost_inr'
+  | 'lead_id'
+  | 'campaign_id'
+> & { analysis: Pick<CallAnalysis, 'outcome'> | null }
+
+/** A page of a list, newest first. Pass next_cursor back for the next page; null on the last one.
+ *  total (rows matching the filters) comes with the first page only. */
+export type Page<T> = { items: T[]; next_cursor: string | null; total?: number }
+
+export type CallQuery = { agent_id?: string; q?: string; channel?: string; status?: string; cursor?: string; ids?: string[]; limit?: number }
+
 export type LeadOutcome = 'interested' | 'not_interested' | 'callback' | 'do_not_call' | 'wrong_number' | 'no_decision'
 /** A call's outcome: a lead's, or voicemail (a machine answered, so the call counts as not answered). */
 export type CallOutcome = LeadOutcome | 'voicemail'
@@ -908,6 +934,10 @@ export const api = {
     request<{ items: WebhookDelivery[]; counts: Record<'pending' | 'done' | 'failed', number> }>(`/api/webhooks/outgoing/${id}/deliveries${status ? `?status=${status}` : ''}`),
   resendDelivery: (id: string) => request<WebhookDelivery>(`/api/webhook-deliveries/${id}/resend`, { method: 'POST' }),
   call: (id: string) => request<CallSession>(`/api/calls/${encodeURIComponent(id)}`),
-  calls: (agentId?: string, limit = 50) =>
-    request<CallSession[]>(`/api/calls?limit=${limit}${agentId ? `&agent_id=${encodeURIComponent(agentId)}` : ''}`),
+  /** Calls newest first, a page at a time; with ids, just those calls (if they still match the filters). */
+  calls: ({ ids, ...query }: CallQuery = {}) => {
+    const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))
+    if (ids) params.set('ids', ids.join(','))
+    return request<Page<CallRow>>(`/api/calls?${params}`)
+  },
 }

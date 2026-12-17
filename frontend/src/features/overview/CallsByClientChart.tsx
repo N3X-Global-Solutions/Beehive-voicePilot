@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { AgentRef } from '@/features/calls/useCalls'
-import type { CallSession, Client } from '@/lib/api'
+import type { CallRow, Client } from '@/lib/api'
 import { parseDate } from '@/lib/format'
 
 // Up to five clients get their own colour (the --series tokens, validated for colour-blind
@@ -19,7 +19,7 @@ function niceStep(max: number) {
 }
 
 /** Calls per day, stacked by client, with a legend and a per-day tooltip. */
-export function CallsByClientChart({ calls, agents, clients, days }: { calls: CallSession[]; agents: Map<string, AgentRef>; clients: Client[]; days: number }) {
+export function CallsByClientChart({ calls, agents, clients, days }: { calls: CallRow[]; agents: Map<string, AgentRef>; clients: Client[]; days: number }) {
   const [hover, setHover] = useState<number | null>(null)
 
   const { series, buckets, top } = useMemo(() => {

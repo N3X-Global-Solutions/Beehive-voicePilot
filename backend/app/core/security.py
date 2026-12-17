@@ -87,6 +87,7 @@ CLIENT_ROUTES: list[tuple[set[str], re.Pattern[str]]] = [
     ({"POST"}, re.compile(rf"/api/phone-lines/{_ID}/check")),
     ({"GET"}, re.compile(r"/api/calls")),
     ({"GET"}, re.compile(rf"/api/calls/{_ID}")),
+    ({"GET"}, re.compile(r"/api/events")),  # live updates; filtered to the login's client
     ({"POST"}, re.compile(r"/api/translate")),
     # Leads, campaigns and knowledge base (each route checks the record is the client's own).
     ({"GET"}, re.compile(r"/api/leads")),

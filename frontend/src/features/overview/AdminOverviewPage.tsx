@@ -5,8 +5,8 @@ import { ChartSkeleton, KpiValueSkeleton, Skeleton } from '@/components/Skeleton
 import { Avatar, Badge, Dot, EmptyState, IconChip } from '@/components/ui'
 import { CallTable } from '@/features/calls/CallTable'
 import { PortalBadge } from '@/features/clients/PortalBadge'
-import { agentIndex, useCalls } from '@/features/calls/useCalls'
-import { api, type Catalog, type CallSession, type Client, type ClientLogin, type Health, type UsageReport } from '@/lib/api'
+import { agentIndex, useRecentCalls } from '@/features/calls/useCalls'
+import { api, type Catalog, type CallRow, type Client, type ClientLogin, type Health, type UsageReport } from '@/lib/api'
 import type { Tone } from '@/lib/colors'
 import { greeting, inr, latencyTone, parseDate, timeAgo } from '@/lib/format'
 import { LINE_STATUS } from '@/lib/phoneLines'
@@ -33,7 +33,7 @@ export function AdminOverviewPage({
   catalog: Catalog
   navigate: Navigate
 }) {
-  const calls = useCalls(undefined, 0, 500, 20000)
+  const calls = useRecentCalls(500)
   const agents = useMemo(() => agentIndex(clients), [clients])
   const [usage, setUsage] = useState<UsageReport | null>(null)
   const [usageLoading, setUsageLoading] = useState(true)
@@ -55,7 +55,7 @@ export function AdminOverviewPage({
   }, [])
 
   const perClient = useMemo(() => {
-    const map = new Map<string, { calls: number; last: CallSession | null }>()
+    const map = new Map<string, { calls: number; last: CallRow | null }>()
     for (const c of calls ?? []) {
       const clientId = agents.get(c.agent_id)?.clientId
       if (!clientId) continue

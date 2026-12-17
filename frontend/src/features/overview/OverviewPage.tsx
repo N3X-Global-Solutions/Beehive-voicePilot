@@ -5,7 +5,7 @@ import { Icon, type IconName } from '@/components/Icon'
 import { ChartSkeleton, KpiValueSkeleton, Skeleton } from '@/components/Skeleton'
 import { Avatar, Badge, Dot, EmptyState, IconChip } from '@/components/ui'
 import { CallTable } from '@/features/calls/CallTable'
-import { agentIndex, useCalls } from '@/features/calls/useCalls'
+import { agentIndex, useRecentCalls } from '@/features/calls/useCalls'
 import type { Catalog, Client, Health } from '@/lib/api'
 import type { Tone } from '@/lib/colors'
 import { greeting, latencyTone, parseDate, timeAgo } from '@/lib/format'
@@ -32,7 +32,7 @@ export function OverviewPage({
 }) {
   const { me } = useSession()
   const client = clients[0]
-  const calls = useCalls(undefined, 0, 200, 15000)
+  const calls = useRecentCalls(200)
   const agents = useMemo(() => agentIndex(clients), [clients])
 
   const stats = useMemo(() => {

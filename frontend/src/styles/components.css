@@ -35,7 +35,8 @@
 .choice:focus-visible,
 .nav-item:focus-visible,
 .agent-card:focus-visible,
-.row-link:focus-visible {
+.row-link:focus-visible,
+.new-rows-btn:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px var(--ring);
 }
@@ -1006,6 +1007,62 @@ table.compact td:first-child {
 th:last-child,
 td:last-child {
   padding-right: 24px;
+}
+
+/* New filters loading: the old rows stay, faded, until the new ones replace them. */
+.table-wrap.is-reloading {
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+
+/* The end of a list that loads a page at a time (ListEnd). */
+.list-end {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 52px;
+  padding: 10px 24px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.list-end:empty {
+  min-height: 1px;
+  padding: 0;
+  border-top: 0;
+}
+
+/* "3 new calls": floats below the top bar while the reader is scrolled down (NewRowsButton). */
+.new-rows {
+  position: sticky;
+  top: calc(var(--topbar-h) + 12px);
+  z-index: 15;
+  height: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.new-rows-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--brand-fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+  animation: rise 0.2s ease-out;
+}
+
+.new-rows-btn:hover {
+  background: var(--brand-hover);
 }
 
 .cell-title {

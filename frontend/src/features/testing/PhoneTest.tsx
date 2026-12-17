@@ -13,13 +13,11 @@ export function PhoneTest({
   health,
   lines,
   ready: providersReady,
-  onPlaced,
 }: {
   agent: Agent
   health: Health | null
   lines: PhoneLine[]
   ready: boolean
-  onPlaced: () => void
 }) {
   const { isAdmin } = useSession()
   const options: From[] = [
@@ -69,7 +67,6 @@ export function PhoneTest({
     try {
       await api.phoneCall(agent.id, to.replace(/\s/g, ''), from.route)
       setStatus('Call placed. Your phone should ring in a few seconds; latency shows in call logs afterwards.')
-      setTimeout(onPlaced, 3000)
     } catch (e) {
       setStatus('')
       setError(e instanceof Error ? e.message : String(e))

@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import JSON, Column, UniqueConstraint, inspect, text
+from sqlalchemy import JSON, Column, Index, UniqueConstraint, inspect, text
 from sqlmodel import Field, Session, SQLModel, create_engine
 
 from app.core.config import DATABASE_URL
@@ -83,6 +83,12 @@ class PhoneLine(SQLModel, table=True):
 
 
 class CallSession(SQLModel, table=True):
+    # The call logs list newest first, a page at a time (app.api.calls), for everyone or one agent.
+    __table_args__ = (
+        Index("ix_callsession_started", "started_at", "id"),
+        Index("ix_callsession_agent_started", "agent_id", "started_at", "id"),
+    )
+
     id: str = Field(default_factory=_id, primary_key=True)
     agent_id: str = Field(foreign_key="agent.id", index=True)
     agent_version: int
@@ -514,6 +520,8 @@ def init_db() -> None:
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_callsession_lead_id ON callsession (lead_id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_callsession_campaign_id ON callsession (campaign_id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_whatsappmessage_wa_message_id ON whatsappmessage (wa_message_id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_callsession_started ON callsession (started_at, id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_callsession_agent_started ON callsession (agent_id, started_at, id)"))
 
 
 def _add_missing_columns() -> None:
