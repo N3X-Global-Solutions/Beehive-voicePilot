@@ -357,9 +357,15 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
                             {m.campaign_name && <span className="cell-sub truncate">{m.campaign_name}</span>}
                           </td>
                           <td className="wa-msg-cell">
-                            <span className="mono small" style={{ display: 'block' }}>
-                              {m.template}
-                            </span>
+                            {m.kind === 'text' ? (
+                              <span className="small" style={{ display: 'block' }}>
+                                Text reply
+                              </span>
+                            ) : (
+                              <span className="mono small" style={{ display: 'block' }}>
+                                {m.template}
+                              </span>
+                            )}
                             {m.preview && (
                               <span className="cell-sub wa-preview" title={m.preview}>
                                 {m.preview}
@@ -371,6 +377,7 @@ export function WhatsAppPage({ clients, navigate }: { clients: Client[]; navigat
                               {st.label}
                             </Badge>
                             {m.error && <span className="cell-sub wa-error">{m.status === 'pending' ? `Retrying: ${m.error}` : m.error}</span>}
+                            {m.reply && <span className="cell-sub">Tapped “{m.reply}”</span>}
                           </td>
                           <td className="muted small nowrap" title={formatDate(m.created_at, true)}>
                             {timeAgo(m.sent_at ?? m.created_at)}

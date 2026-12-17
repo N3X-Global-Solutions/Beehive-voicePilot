@@ -20,6 +20,11 @@ only once the campaign has used every try on the lead, as the campaign chooses.
 through Meta's webhook (handle_webhook). For that, the client points its Meta app's webhook at
 WEBHOOK_PATH with verify_token(), and saves the app's App secret here: every event must be signed
 with it. See docs/whatsapp-marketing-message-limits.md.
+
+The same webhook brings the quick-reply buttons leads tap on those messages ("Interested", "Stop"):
+app.outreach.callbacks decides what each tap does (call them back, reply, stop calling them). A
+reply to a tap is a plain text message (kind "text"): WhatsApp allows those for 24 hours after the
+person wrote or tapped, without a template.
 """
 
 import asyncio
@@ -259,10 +264,40 @@ def _record_status(db: Session, client_ids: list[str], status: dict) -> None:
     db.add(message)
 
 
+def button_tap(message: dict) -> dict | None:
+    """A quick-reply button tap from the webhook's "messages" list, or None for anything else (text
+    the person typed, media...). Template buttons arrive as type "button"; buttons of interactive
+    messages as "interactive" / "button_reply". context.id is the id of our message they tapped on."""
+    if not isinstance(message, dict):
+        return None
+    kind = message.get("type")
+    if kind == "button":
+        button = message.get("button") if isinstance(message.get("button"), dict) else {}
+        text, payload = button.get("text"), button.get("payload")
+    elif kind == "interactive":
+        interactive = message.get("interactive") if isinstance(message.get("interactive"), dict) else {}
+        button = interactive.get("button_reply") if isinstance(interactive.get("button_reply"), dict) else {}
+        text, payload = button.get("title"), button.get("id")
+    else:
+        return None
+    context = message.get("context") if isinstance(message.get("context"), dict) else {}
+    tap = {
+        "id": str(message.get("id") or "")[:200],
+        "context": str(context.get("id") or "")[:200],
+        "text": str(text or "").strip()[:200],
+        "payload": str(payload or "").strip()[:200],
+        "at": _when(message.get("timestamp")),
+    }
+    return tap if tap["id"] and tap["context"] and (tap["text"] or tap["payload"]) else None
+
+
 def handle_webhook(db: Session, body: bytes, signature: str) -> bool:
-    """Meta's webhook: record delivered / read / failed for the messages we sent. False (nothing
-    recorded) when the events are for a connected account but aren't signed with its App secret.
-    Events for numbers that aren't connected here are ignored. The caller commits."""
+    """Meta's webhook: record delivered / read / failed for the messages we sent, and act on the
+    buttons leads tap on them (app.outreach.callbacks). False (nothing recorded) when the events are
+    for a connected account but aren't signed with its App secret. Events for numbers that aren't
+    connected here are ignored. The caller commits."""
+    from app.outreach import callbacks  # avoids an import cycle at load
+
     try:
         data = json.loads(body or b"{}")
     except ValueError:
@@ -281,9 +316,14 @@ def handle_webhook(db: Session, body: bytes, signature: str) -> bool:
             continue
         for change in entry.get("changes") or []:
             value = change.get("value") if isinstance(change, dict) and change.get("field") == "messages" else None
-            for status in (value or {}).get("statuses") or []:
+            if not isinstance(value, dict):
+                continue
+            for status in value.get("statuses") or []:
                 if isinstance(status, dict):
                     _record_status(db, client_ids, status)
+            for message in value.get("messages") or []:
+                if tap := button_tap(message):
+                    callbacks.on_tap(db, client_ids, tap)
     return True
 
 
@@ -479,6 +519,15 @@ def new_message(db: Session, account: WhatsAppAccount, lead: Lead | None, phone:
     return message
 
 
+TEXT_LIMIT = 4096  # most characters Meta takes in a text message
+
+
+def new_text(account: WhatsAppAccount, lead: Lead | None, phone: str, text: str) -> WhatsAppMessage:
+    """A plain text message to queue (not added to the session): the reply to a button the lead
+    tapped. WhatsApp only allows it within 24 hours of the tap, so it is sent right away."""
+    return WhatsAppMessage(client_id=account.client_id, lead_id=lead.id if lead else "", to_phone=phone, kind="text", trigger="reply", preview=text[:TEXT_LIMIT])
+
+
 def queue_for_call(db: Session, call: CallSession, trigger: str, *, final: bool = True) -> None:
     """A campaign call ended with `trigger`: queue the campaign's template for it, if it has one.
     final: no more tries are coming for this lead. Never raises; the caller commits."""
@@ -553,6 +602,13 @@ def message_out(message: WhatsAppMessage, leads: dict[str, Lead], campaigns: dic
     }
 
 
+def message_state(message: WhatsAppMessage) -> str:
+    """pending | sent | delivered | read | failed: "sent" refined by Meta's delivery reports."""
+    if message.status == "sent":
+        return "read" if message.read_at else "delivered" if message.delivered_at else "sent"
+    return message.status
+
+
 def counts(db: Session, client_id: str = "", campaign_id: str = "") -> dict[str, int]:
     query = select(WhatsAppMessage.status, func.count()).group_by(WhatsAppMessage.status)
     scope = WhatsAppMessage.campaign_id == campaign_id if campaign_id else WhatsAppMessage.client_id == client_id
@@ -583,10 +639,18 @@ def _wake_soon() -> None:
 
 
 def payload_of(message: WhatsAppMessage) -> dict:
+    to = message.to_phone.lstrip("+")
+    if message.kind == "text":
+        return {"messaging_product": "whatsapp", "recipient_type": "individual", "to": to, "type": "text", "text": {"preview_url": False, "body": message.preview}}
     template: dict = {"name": message.template, "language": {"code": message.language}}
     if message.components:
         template["components"] = message.components
-    return {"messaging_product": "whatsapp", "recipient_type": "individual", "to": message.to_phone.lstrip("+"), "type": "template", "template": template}
+    return {"messaging_product": "whatsapp", "recipient_type": "individual", "to": to, "type": "template", "template": template}
+
+
+def wake_sender() -> None:
+    """Send queued messages within a second (after the caller's commit)."""
+    _wake_soon()
 
 
 async def send(message_id: str) -> None:

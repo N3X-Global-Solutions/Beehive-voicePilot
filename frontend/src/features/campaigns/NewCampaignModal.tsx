@@ -5,6 +5,7 @@ import { Modal } from '@/components/Modal'
 import { Field, IconChip, Section, Spinner, Toggle } from '@/components/ui'
 import { api, type Campaign, type CampaignInput, type CampaignPreview, type Client, type LeadSource } from '@/lib/api'
 import { DAY_NAMES, SOURCE } from '@/lib/leads'
+import { CALLBACK_DEFAULTS } from '@/lib/whatsapp'
 import { WhatsAppFollowUps } from './WhatsAppFollowUps'
 
 const GAPS = [
@@ -44,6 +45,7 @@ export function NewCampaignModal({
     max_attempts: 3,
     retry_gap_minutes: 120,
     whatsapp: {},
+    callback: CALLBACK_DEFAULTS,
   }))
   const [later, setLater] = useState(false)
   const [startLocal, setStartLocal] = useState('')
@@ -277,8 +279,20 @@ export function NewCampaignModal({
         </Field>
       </Section>
 
-      <Section icon="chat" title="WhatsApp follow-up" description="Optional: send an approved WhatsApp template after the call, depending on how it ended." single>
-        <WhatsAppFollowUps clientId={client.id} value={value.whatsapp} onChange={(v) => set('whatsapp', v)} navigate={navigate} />
+      <Section
+        icon="chat"
+        title="WhatsApp follow-up"
+        description="Optional: send an approved WhatsApp template after the call, depending on how it ended, and call back leads who tap a button such as “Interested”."
+        single
+      >
+        <WhatsAppFollowUps
+          clientId={client.id}
+          value={value.whatsapp}
+          onChange={(v) => set('whatsapp', v)}
+          callback={value.callback}
+          onCallbackChange={(v) => set('callback', v)}
+          navigate={navigate}
+        />
       </Section>
     </Modal>
   )

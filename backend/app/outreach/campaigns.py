@@ -11,6 +11,10 @@ Rules:
 - Three dial errors in a row (bad credentials, number not set up...) pause the campaign with the error.
 - An always-on campaign keeps adding new leads as they arrive (CRM and sheet syncs, imports,
   inbound callers) until it is paused or cancelled, so new leads are called within minutes.
+- Leads who tapped a call-me-back button on the campaign's WhatsApp message (CallbackRequest,
+  app.outreach.callbacks) are called first, with the campaign's agent and number, within the same
+  limits, even after the campaign has completed or was cancelled; while it is paused they wait.
+  The campaign doesn't call a lead whose callback is still open.
 
 The runner is an asyncio task in this process (started in app.main), ticking every few seconds.
 """
@@ -25,8 +29,8 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.agents.models import AgentConfig
-from app.core.db import Agent, Campaign, CampaignEntry, CallSession, Lead, PhoneLine, engine
-from app.outreach.leads import aware, mark_calling, now, on_call_ended
+from app.core.db import Agent, CallbackRequest, Campaign, CampaignEntry, CallSession, Lead, PhoneLine, engine
+from app.outreach.leads import TERMINAL_CALL_STATUSES, aware, mark_calling, now, on_call_ended
 from app.providers.factory import missing_keys_message
 from app.telephony.outbound import place_call, sweep_stale_dials
 
@@ -35,6 +39,8 @@ TICK_SECS = 5
 GLOBAL_MAX_CONCURRENT = int(os.getenv("CAMPAIGN_MAX_CONCURRENT", "4"))
 ACTIVE = ("scheduled", "running", "paused")
 PENDING_ENTRY = ("queued", "retry", "calling")
+CALLBACK_OPEN = ("queued", "calling", "retry")  # callback requests still to be called
+LIVE_CALL_HOURS = 2  # a call still "active" after this is a leftover (the server restarted mid-call)
 
 
 # ---------------------------------------------------------------- choosing leads
@@ -230,6 +236,100 @@ async def _dial(db: Session, campaign: Campaign, entry: CampaignEntry, agent: Ag
     mark_calling(db, lead, call)
 
 
+def _calls_in_progress(db: Session, campaign_id: str) -> int:
+    """The campaign's calls ringing or in progress: its own leads and its callbacks."""
+    entries = db.exec(select(func.count()).select_from(CampaignEntry).where(CampaignEntry.campaign_id == campaign_id, CampaignEntry.status == "calling")).one()
+    callbacks = db.exec(select(func.count()).select_from(CallbackRequest).where(CallbackRequest.campaign_id == campaign_id, CallbackRequest.status == "calling")).one()
+    return entries + callbacks
+
+
+def _on_live_call(db: Session, lead_id: str, stamp: datetime) -> bool:
+    live = db.exec(select(CallSession).where(CallSession.lead_id == lead_id, CallSession.status.in_(("dialing", "active")))).all()
+    return any(aware(c.started_at) > stamp - timedelta(hours=LIVE_CALL_HOURS) for c in live)
+
+
+def _close_callback(db: Session, request: CallbackRequest, status: str, why: str) -> None:
+    request.status, request.detail, request.updated_at = status, why[:500], now()
+    db.add(request)
+    db.commit()
+    logger.info(f"Callback request {request.id} {status}: {why}")
+
+
+async def _dial_callback(db: Session, request: CallbackRequest, campaign: Campaign, agent: Agent, line: PhoneLine, lead: Lead) -> None:
+    request.status, request.detail = "calling", ""
+    request.attempts += 1
+    request.updated_at = now()
+    db.add(request)
+    db.commit()
+    try:
+        call = await place_call(db, agent, lead.phone, line=line, lead_id=lead.id, campaign_id=campaign.id)
+    except HTTPException as e:
+        # place_call already marked the call failed; link it so on_call_ended counts the try.
+        failed = db.exec(select(CallSession).where(CallSession.campaign_id == campaign.id, CallSession.lead_id == lead.id).order_by(CallSession.started_at.desc())).first()
+        db.refresh(request)
+        if failed is not None and request.status == "calling":
+            request.last_call_id = failed.id
+            request.detail = str(e.detail)[:500]
+            db.add(request)
+            on_call_ended(db, failed)
+        db.commit()
+        logger.warning(f"Callback call to lead {lead.id} failed: {e.detail}")
+        return
+    request.last_call_id = call.id
+    db.add(request)
+    db.commit()
+    db.refresh(call)
+    if call.status in TERMINAL_CALL_STATUSES:
+        on_call_ended(db, call)  # it ended before it was linked to the request: count it now
+        db.commit()
+    else:
+        mark_calling(db, lead, call)
+
+
+async def _dial_callbacks(db: Session, stamp: datetime, busy_total: int) -> int:
+    """Call the leads who tapped a call-me-back button on WhatsApp, before any campaign's own leads.
+    Returns the campaign calls now ringing or in progress."""
+    open_requests = db.exec(
+        select(CallbackRequest).where(CallbackRequest.status.in_(("queued", "retry"))).order_by(CallbackRequest.next_attempt_at, CallbackRequest.created_at)
+    ).all()
+    for request in open_requests:
+        if busy_total >= GLOBAL_MAX_CONCURRENT:
+            break
+        if request.next_attempt_at is not None and aware(request.next_attempt_at) > stamp:
+            continue
+        campaign = db.get(Campaign, request.campaign_id)
+        lead = db.get(Lead, request.lead_id)
+        if campaign is None or lead is None:
+            _close_callback(db, request, "cancelled", "The campaign or the lead was deleted.")
+            continue
+        if lead.do_not_call:
+            _close_callback(db, request, "skipped", "Marked do not call before the call went out.")
+            continue
+        if campaign.status == "paused":
+            continue  # waits until the campaign is resumed
+        if not request.any_time and not in_window(campaign, stamp):
+            continue
+        if _on_live_call(db, lead.id, stamp):
+            continue  # on another call right now
+        agent = db.get(Agent, campaign.agent_id)
+        line = db.get(PhoneLine, campaign.line_id)
+        if agent is None or line is None or agent.client_id != campaign.client_id or line.client_id != campaign.client_id:
+            _close_callback(db, request, "cancelled", "The campaign's agent or phone number no longer exists.")
+            continue
+        if missing := missing_keys_message(AgentConfig.model_validate(agent.config)):
+            why = f"Waiting: calls with this agent aren't available. {missing}"[:500]
+            if request.detail != why:
+                request.detail = why
+                db.add(request)
+                db.commit()
+            continue
+        if _calls_in_progress(db, campaign.id) >= campaign.max_concurrent:
+            continue
+        await _dial_callback(db, request, campaign, agent, line, lead)
+        busy_total += 1
+    return busy_total
+
+
 async def tick() -> None:
     stamp = now()
     with Session(engine) as db:
@@ -242,6 +342,9 @@ async def tick() -> None:
         db.commit()
 
         busy_total = db.exec(select(func.count()).select_from(CallSession).where(CallSession.campaign_id != "", CallSession.status.in_(("dialing", "active")))).one()
+        busy_total = await _dial_callbacks(db, stamp, busy_total)
+        # Leads with a callback still open aren't called by their campaign meanwhile.
+        called_back = set(db.exec(select(CallbackRequest.lead_id).where(CallbackRequest.status.in_(CALLBACK_OPEN))).all())
         for campaign in db.exec(select(Campaign).where(Campaign.status == "running").order_by(Campaign.created_at)).all():
             if campaign.always_on:
                 add_arrivals(db, campaign)
@@ -265,7 +368,7 @@ async def tick() -> None:
             if missing := missing_keys_message(AgentConfig.model_validate(agent.config)):
                 _pause(db, campaign, f"Calls with this agent aren't available: {missing}")
                 continue
-            calling = db.exec(select(func.count()).select_from(CampaignEntry).where(CampaignEntry.campaign_id == campaign.id, CampaignEntry.status == "calling")).one()
+            calling = _calls_in_progress(db, campaign.id)
             slots = min(campaign.max_concurrent - calling, GLOBAL_MAX_CONCURRENT - busy_total)
             if slots <= 0:
                 continue
@@ -274,7 +377,7 @@ async def tick() -> None:
                 .where(CampaignEntry.campaign_id == campaign.id, CampaignEntry.status.in_(("queued", "retry")))
                 .order_by(CampaignEntry.status.desc(), CampaignEntry.next_attempt_at, CampaignEntry.id)  # retries first once due
             ).all()
-            due = [e for e in due if e.next_attempt_at is None or aware(e.next_attempt_at) <= stamp][:slots]
+            due = [e for e in due if (e.next_attempt_at is None or aware(e.next_attempt_at) <= stamp) and e.lead_id not in called_back][:slots]
             if due and campaign.started_at is None:
                 campaign.started_at = stamp
                 db.add(campaign)
