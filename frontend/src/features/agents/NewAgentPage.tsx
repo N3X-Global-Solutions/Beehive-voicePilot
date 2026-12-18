@@ -136,6 +136,7 @@ function startingConfig(catalog: Catalog, client: Client | undefined): AgentConf
     tts_provider: first.tts_provider,
     language: first.language,
     auto_detect_language: first.auto_detect_language,
+    language_switching: first.language_switching ?? 'follow',
     language_voices: first.language_voices ?? {},
     voice: first.voice,
     turn_detection: first.turn_detection,

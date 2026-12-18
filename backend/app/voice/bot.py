@@ -53,8 +53,8 @@ from app.core.errors import public_error
 from app.agents.tools import END_CALL_DESCRIPTION
 from app.providers import catalog, factory
 from app.providers.llm import translate_phrases
-from app.voice.language import LanguageTracker, Turn
-from app.voice.language_follow import LanguageFollower, LanguageHints, Phrases
+from app.voice.language import ReplyLanguage
+from app.voice.language_follow import Phrases, ReplyLanguageSwitch, switch_line
 from app.voice.voicemail import VoicemailDetector
 
 def _builtin_handler(tool: BuiltinTool, call_id: str, metrics: CallMetricsObserver):
@@ -210,11 +210,24 @@ async def run_agent_call(
 
     pricing = catalog.call_pricing(cfg.stt_provider, cfg.tts_provider, cfg.llm_provider)
     metrics = CallMetricsObserver(
-        send=send_to_client, pause_ms=factory.pause_ms(cfg), channel=channel, pricing=pricing, telephony_rate=telephony_rate
+        send=send_to_client,
+        pause_ms=factory.pause_ms(cfg),
+        channel=channel,
+        pricing=pricing,
+        telephony_rate=telephony_rate,
+        language=cfg.language,
+    )
+
+    # Following the caller's language: the AI model names each reply's language in a tag, and the
+    # step between it and the voice switches the voice to match (see app.voice.language).
+    reply_language = (
+        ReplyLanguage(cfg.language, cfg.follow_languages(), switching=cfg.language_switching)
+        if cfg.auto_detect_language
+        else None
     )
 
     stt, turn_params = factory.make_stt(cfg, in_sample_rate)
-    tts = factory.make_tts(cfg, out_sample_rate)
+    tts = factory.make_tts(cfg, out_sample_rate, language=(lambda: reply_language.current) if reply_language else None)
     llm = factory.make_llm(cfg)
 
     # The agent's fixed lines, in whatever language the call is in (see "Follow the caller's language").
@@ -223,18 +236,17 @@ async def run_agent_call(
         primary=cfg.language,
         translate=lambda language, texts: translate_phrases(cfg.llm_provider, language, texts, agent_id=agent.id),
     )
-    language_hints = language_follower = None
-    if cfg.auto_detect_language:
-        tracker = LanguageTracker(cfg.language, cfg.follow_languages())
-        llm.set_reply_note(tracker.reply_note)
-        language_hints = LanguageHints()
+    language_switch = None
+    if reply_language:
+        llm.set_reply_language(reply_language)
 
-        def on_language_switch(turn: Turn, line: str) -> None:
+        def on_language_switch(language: str) -> None:
+            line = switch_line(language)
             logger.info(f"[{call_id}] {line}")
             metrics.add_event(line)
-            phrases.switch(turn.language)
+            phrases.switch(language)
 
-        language_follower = LanguageFollower(tracker, factory.language_plan(cfg), hints=language_hints, on_switch=on_language_switch)
+        language_switch = ReplyLanguageSwitch(reply_language, factory.language_plan(cfg), on_switch=on_language_switch)
 
     functions: list[FunctionSchema] = []
     end_refused_at = -1
@@ -321,10 +333,9 @@ async def run_agent_call(
             *([speech_gate] if speech_gate else []),
             stt,
             *([voicemail] if voicemail else []),
-            *([language_hints] if language_hints else []),
             user_aggregator,
-            *([language_follower] if language_follower else []),
             llm,
+            *([language_switch] if language_switch else []),
             tts,
             transport.output(),
             assistant_aggregator,

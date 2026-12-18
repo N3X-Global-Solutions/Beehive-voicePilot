@@ -280,7 +280,7 @@ The test client stays in the UI so you can inspect it. Add `--cleanup` to delete
 | 2 | Prompt | Text chat tab: ask in-scope and out-of-scope questions | Follows instructions and guardrails |
 | 3 | Greeting + basic call | Start browser call, ask 2–3 questions | Greeting plays at once; replies mostly green (< 1 s) |
 | 4 | Barge-in | Talk over the agent mid-sentence | Agent stops and listens |
-| 5 | Language | Turn on *Follow the caller's language*; speak Hindi, then ask "talk in English" | Reply and voice switch on that turn; an explicit request sticks |
+| 5 | Language | Turn on *Follow the caller's language*; speak Hindi, then ask "talk in English", then complain "you're still speaking Hindi" | Reply and voice switch on that turn; the complaint keeps English; the call log notes each switch |
 | 6 | Silence | Stay silent | "Are you still there?" after the idle timeout, then goodbye + hang-up |
 | 7 | Tools | Add an HTTP tool pointing at any API you have | Agent calls it and speaks the result |
 | 8 | End call | Say "that's all, bye" | Goodbye message, call ends by itself |
@@ -374,13 +374,19 @@ Saving an agent bumps its version. Each call records which version it used.
 
 ### Following the caller's language
 
-With **Follow the caller's language** on (Voice tab), the agent starts in its primary language and then replies in the language the caller speaks or asks for. The language of each reply is decided in code, not left to the AI model (`app/voice/language.py`):
+With **Follow the caller's language** on (Voice tab), the agent can reply in any language both of its speech providers support. **Switch language** sets when it changes:
 
-- **Asked**: "talk in English", "हिंदी में बोलो", "தமிழ்ல பேசுங்க" switch at once and stick, even if the caller then mixes in other words. "I can't understand Hindi" moves away from Hindi.
-- **Spoken**: otherwise the agent follows the language of the caller's last clear sentence (three words or more). Short replies ("ok", "haan", a name) keep the current language. After an explicit request, two clear sentences in another language are needed to move.
-- **Not available**: a request for a language this provider pair can't speak keeps the current one, and the agent offers the ones it has.
+- **When they speak or ask** (default): it replies in the language the caller is speaking, and switches at once when they ask for one. A short reply ("ok", "haan", a number) or a few English words inside a sentence don't switch it.
+- **Only when they ask**: it stays in the language it is speaking until the caller asks for another one, or says they can't understand.
 
-Each turn the decision reaches the AI model as a short note on the caller's latest message (the system prompt stays the same, so prompt caching keeps working), and the voice switches before the reply is spoken:
+**The AI model decides the language; code makes sure the voice matches** (`app/voice/language.py`, `app/voice/language_follow.py`). Only the model can tell what the caller meant. Speech recognition sometimes writes English in an Indian script ("కెన్ యు చేంజ్ టు ఇంగ్లీష్?" is "can you change to English?"), and "you are not changing to English" is a complaint, not a request for the language just named. Code that read letters and keywords got both wrong on real calls in December 2026.
+
+- **The tag.** The model starts every reply with the language's name, `<Telugu>`. The step between the model and the voice reads it, switches the voice (and Navana's speech model) before the reply is spoken, and strips it. The tag is never spoken, shown or stored.
+- **The script wins.** If the reply is written in another script than its tag names, the voice follows the words. A tag naming a language the agent doesn't have is ignored.
+- **Tagged history.** Each request shows the model its earlier replies tagged with the language they are written in, worked out from their text, so the start of the prompt is the same every turn and prompt caching keeps working. Without this the model stops tagging.
+- **Asking again.** When following the caller, if a reply is tagged with the language the caller is writing in but its text is in another one ("<English>" and then Tamil, to an English caller), the request is made once more with a one-line correction. Nothing of the first reply is spoken; that turn takes about a second longer. It happened on about one turn in twenty in the test replays.
+- **Speech recognition.** While following, Sarvam's speech recognition runs in `codemix` mode, which keeps English words in English letters inside Indian-language speech. Set `SARVAM_STT_FOLLOW_MODE=transcribe` in `.env` to go back to the old mode.
+- **Phone numbers.** The model writes phone numbers in digits. The voice reads them one digit at a time in the reply's language ("తొమ్మిది ఒకటి, …" in Telugu), so a number is never read as an amount and no digit is lost by the model spelling it out.
 
 | Voice provider | On a switch |
 |---|---|
@@ -389,9 +395,13 @@ Each turn the decision reaches the AI model as a short note on the caller's late
 | Gnani | v3 voices speak every language; v2.5 voices switch to one for that language |
 | Plivo | A voice for that language |
 
-*Voice in other languages* (Voice tab) sets the voice per language; *Automatic* picks the same speaker if the provider has them in that language, else one of the same gender. The goodbye, silence and retry messages are translated in the background the first time the call switches language, and the call log records each switch.
+*Voice in other languages* (Voice tab) sets the voice per language; *Automatic* picks the same speaker if the provider has them in that language, else one of the same gender. The goodbye, silence and retry messages are translated in the background the first time the call switches language. The call log notes each switch ("Language switched to Telugu.") and the language of each line.
 
-Tests: `cd backend && .venv/bin/python -m unittest discover -s tests -t .` (no credits). Live check against the providers: `.venv/bin/python scripts/language_check.py --llm --compare --sarvam --navana` (a few rupees).
+Tests: `cd backend && .venv/bin/python -m unittest discover -s tests -t .` (no credits).
+
+Live check: `.venv/bin/python scripts/language_check.py --llm` replays 44 caller turns through Sarvam's AI model exactly as a call runs them: the two real calls of 18 December 2026, an earlier one, and wordings the prompt has never seen. It scores whether each reply is tagged, in an acceptable language and in one language only, and costs about ₹0.10 a run. `--only NAME` runs one scenario. `--sarvam` and `--navana` check the voices switching mid-stream.
+
+Last results (December 2026, Sarvam `sarvam-105b`): 40–41 of 44 turns in the right language, every reply tagged, every reply in one language. The misses are the model's own judgement on the hardest lines of the hotel call: a garbled code-mixed line answered in Malayalam, and a Tamil sentence answered in Telugu.
 
 ## 7. Deploying to a VPS (Hostinger, Docker)
 
