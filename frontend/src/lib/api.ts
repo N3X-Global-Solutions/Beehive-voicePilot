@@ -12,6 +12,8 @@ export type AgentConfig = {
   instructions: string
   language: string
   auto_detect_language: boolean
+  // While following: also switch when the caller speaks another language (off: only when asked).
+  follow_caller?: boolean
   // While following the caller: the voice for each other language. Unset = the closest match (matchingVoice).
   language_voices?: Record<string, string>
   voice: string
@@ -209,7 +211,15 @@ export type PhoneLineInput = Pick<PhoneLine, 'provider' | 'label' | 'number' | '
 export type CallRoute = { provider: 'twilio' | 'exotel' } | { line_id: string }
 
 /** language "*" = the voice speaks every language its provider supports. */
-export type Voice = { id: string; name: string; style: string; language: string; group: string; provider: ProviderId }
+export type Voice = {
+  id: string
+  name: string
+  style: string
+  language: string
+  group: string
+  provider: ProviderId
+  gender?: 'female' | 'male' | null // Sarvam voices; others carry it in style
+}
 
 /** A rate the cost meter uses. source: published by the provider, quoted by you, or an estimate to confirm. */
 export type Price = { rate: number; unit: 'min' | '1k_chars' | '1m_tokens'; source: 'published' | 'quoted' | 'estimate'; env: string; note: string }
@@ -308,12 +318,27 @@ export type CallSession = {
   cost_inr: number | null // null for client logins (provider cost is administrator-only)
   cost_breakdown: CostBreakdown | null
   providers: Partial<Record<PartKind, ProviderId>> | null // empty for calls before provider choice (all Sarvam); null for clients
-  transcript: { role: 'user' | 'agent' | 'event'; text: string }[]
+  transcript: TranscriptLine[]
   latency_turns: LatencyTurn[]
   error: string
   lead_id: string
   campaign_id: string
   analysis: CallAnalysis | null
+}
+
+/**
+ * One line of a call's transcript. Calls that followed the caller's language also say, for a caller
+ * line, what speech recognition labelled it, the language the turn was in, the reply language decided
+ * and why; for an agent line, the language and voice it was spoken with.
+ */
+export type TranscriptLine = {
+  role: 'user' | 'agent' | 'event'
+  text: string
+  language?: string
+  heard?: string
+  stt_language?: string
+  reason?: string
+  voice?: string | null
 }
 
 /** A row of the call logs (GET /api/calls): the table's columns. api.call(id) has everything else. */

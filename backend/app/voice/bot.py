@@ -54,7 +54,7 @@ from app.agents.tools import END_CALL_DESCRIPTION
 from app.providers import catalog, factory
 from app.providers.llm import translate_phrases
 from app.voice.language import LanguageTracker, Turn
-from app.voice.language_follow import LanguageFollower, LanguageHints, Phrases
+from app.voice.language_follow import LanguageFollower, LanguageHints, Phrases, ReplyVoiceFollower
 from app.voice.voicemail import VoicemailDetector
 
 def _builtin_handler(tool: BuiltinTool, call_id: str, metrics: CallMetricsObserver):
@@ -84,13 +84,26 @@ _CLOSING_PHRASES = (
     "not interested", "dhanyavad", "dhanyawad", "shukriya", "alvida", "nandri", "dhanyavadalu",
     "dhanyavaada", "nanni", "abhar",
     "धन्यवाद", "शुक्रिया", "अलविदा", "बाय", "आभार", "நன்றி", "ధన్యవాదాలు", "ಧನ್ಯವಾದ", "നന്ദി",
-    "ধন্যবাদ", "ધન્યવાદ", "આભાર", "ਧੰਨਵਾਦ",
+    "ধন্যবাদ", "ધન્યવાદ", "આભાર", "ਧੰਨਵਾਦ", "ଧନ୍ୟବାଦ",
+    # "Cut the call" / "I'll put the phone down", in English letters and each language's own script
+    # (seen on a real call: "नहीं, कॉल कट करिए" didn't count as closing).
+    "call cut", "phone cut", "cut kar", "cut pannu", "cut cheyy", "cut chey", "cut madi", "cut maadi",
+    "phone rakh", "phone rakho", "kaat do", "phone vach", "phone vai", "phone pettes", "phone thev",
+    "कॉल कट", "काल कट", "कट कर", "कट करो", "काट दो", "काटिए", "फोन रख", "फ़ोन रख", "फोन ठेव", "फ़ोन ठेव",
+    "கால் கட்", "கட் பண்ண", "போனை வை", "போன் வை", "வச்சிட",
+    "కాల్ కట్", "కట్ చేయ", "కట్ చెయ్", "ఫోన్ పెట్టేస్",
+    "ಕಾಲ್ ಕಟ್", "ಕಟ್ ಮಾಡಿ", "ಫೋನ್ ಇಡ",
+    "കോൾ കട്ട്", "കട്ട് ചെയ്യ", "ഫോൺ വെക്ക", "ഫോൺ വയ്ക്ക",
+    "কল কাট", "কেটে দিন", "কেটে দাও", "ফোন রাখ",
+    "કોલ કટ", "કટ કરો", "ફોન મૂક", "કાપી નાખ",
+    "ਕਾਲ ਕੱਟ", "ਕੱਟ ਕਰ", "ਫ਼ੋਨ ਰੱਖ", "ਫੋਨ ਰੱਖ",
+    "କଲ୍ କଟ୍", "କଟ୍ କର", "ଫୋନ୍ ରଖ",
 )
 # A short "no" (answering "anything else?") also counts.
 _SHORT_NO = {
     "no", "nope", "nah", "nahi", "nahin", "illa", "illai", "ledu", "nako", "bas", "venda", "beda",
     "नहीं", "नही", "बस", "இல்லை", "வேண்டாம்", "లేదు", "వద్దు", "ಇಲ್ಲ", "ಬೇಡ", "ഇല്ല", "വേണ്ട",
-    "नाही", "नको", "না", "ના", "ਨਹੀਂ",
+    "नाही", "नको", "না", "ના", "ਨਹੀਂ", "ନା", "ନାହିଁ",
 }
 
 
@@ -223,18 +236,32 @@ async def run_agent_call(
         primary=cfg.language,
         translate=lambda language, texts: translate_phrases(cfg.llm_provider, language, texts, agent_id=agent.id),
     )
-    language_hints = language_follower = None
-    if cfg.auto_detect_language:
-        tracker = LanguageTracker(cfg.language, cfg.follow_languages())
+    # Follow the caller's language: the languages this call can switch to (each has a voice of the
+    # agent's gender with its voice provider: Sarvam, Navana, Gnani or Plivo alike).
+    language_hints = language_follower = reply_follower = None
+    plan = factory.language_plan(cfg) if cfg.auto_detect_language else None
+    if plan and len(plan.languages) > 1:
+        tracker = LanguageTracker(cfg.language, plan.languages, follow=cfg.follow_caller)
         llm.set_reply_note(tracker.reply_note)
         language_hints = LanguageHints()
 
         def on_language_switch(turn: Turn, line: str) -> None:
             logger.info(f"[{call_id}] {line}")
             metrics.add_event(line)
-            phrases.switch(turn.language)
+            phrases.prepare(turn.language)  # translated by the time the voice gets there
 
-        language_follower = LanguageFollower(tracker, factory.language_plan(cfg), hints=language_hints, on_switch=on_language_switch)
+        def on_voice(language: str, voice: str) -> None:
+            phrases.switch(language)  # fixed lines are said in the language the voice speaks now
+
+        language_follower = LanguageFollower(
+            tracker, plan, hints=language_hints, on_switch=on_language_switch, on_turn=metrics.label_caller_turn
+        )
+        reply_follower = ReplyVoiceFollower(
+            plan, language=cfg.language, expected=lambda: tracker.current, on_voice=on_voice, on_note=metrics.add_note
+        )
+        metrics.reply_voice = lambda: (reply_follower.language, reply_follower.voice)
+    elif plan:
+        logger.info(f"[{call_id}] Following the caller's language, but only {cfg.language} has a fitting voice")
 
     functions: list[FunctionSchema] = []
     end_refused_at = -1
@@ -325,6 +352,7 @@ async def run_agent_call(
             user_aggregator,
             *([language_follower] if language_follower else []),
             llm,
+            *([reply_follower] if reply_follower else []),
             tts,
             transport.output(),
             assistant_aggregator,

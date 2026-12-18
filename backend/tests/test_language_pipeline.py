@@ -7,24 +7,36 @@ Run from backend/:  .venv/bin/python -m unittest discover -s tests -t .
 import asyncio
 import unittest
 
-from pipecat.frames.frames import LLMContextFrame, STTUpdateSettingsFrame, TTSUpdateSettingsFrame
+from pipecat.frames.frames import (
+    InterruptionFrame,
+    LLMContextFrame,
+    LLMFullResponseEndFrame,
+    LLMFullResponseStartFrame,
+    LLMTextFrame,
+    STTUpdateSettingsFrame,
+    TTSSpeakFrame,
+    TTSUpdateSettingsFrame,
+)
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.sarvam.llm import SarvamLLMService
 from pipecat.services.sarvam.tts import SarvamTTSService
 from pipecat.services.settings import STTSettings, TTSSettings
-from pipecat.tests.utils import run_test
+from pipecat.tests.utils import SleepFrame, run_test
 
 from app.agents.models import AgentConfig
-from app.providers import factory, navana
+from app.providers import catalog, factory, navana
 from app.providers.gnani import GnaniTTSService
 from app.providers.navana import NavanaSTTService, NavanaTTSService
 from app.providers.plivo import PlivoTTSService
 from app.voice.language import LanguageTracker
-from app.voice.language_follow import LanguageFollower, Phrases
+from app.voice.language_follow import LanguageFollower, Phrases, ReplyVoiceFollower, script_language
 
 NAVANA_AGENT = AgentConfig(language="ta-IN", voice="kayal", stt_provider="navana", tts_provider="navana", llm_provider="sarvam", auto_detect_language=True)
 SARVAM_AGENT = AgentConfig(language="ta-IN", voice="aravind_ta_ads", stt_provider="sarvam", tts_provider="sarvam", auto_detect_language=True)
+# Gnani's Classic Pranav (a man, English only) and Plivo's Tamil woman.
+GNANI_AGENT = AgentConfig(language="en-IN", voice="v2:Pranav", stt_provider="sarvam", tts_provider="gnani", auto_detect_language=True)
+PLIVO_AGENT = AgentConfig(language="ta-IN", voice="wDPugzmr5HSlFv9MaXk0", stt_provider="sarvam", tts_provider="plivo", auto_detect_language=True)
 
 
 def context_frame(*user_turns: str) -> LLMContextFrame:
@@ -34,64 +46,253 @@ def context_frame(*user_turns: str) -> LLMContextFrame:
     return LLMContextFrame(context=LLMContext(messages[:-1]))
 
 
-class Follower(unittest.IsolatedAsyncioTestCase):
-    async def test_switch_reaches_the_voice_before_the_reply(self):
+def reply(*chunks: str) -> list:
+    return [LLMFullResponseStartFrame(), *(LLMTextFrame(c) for c in chunks), LLMFullResponseEndFrame()]
+
+
+def follower_for(cfg: AgentConfig, **kw) -> ReplyVoiceFollower:
+    return ReplyVoiceFollower(factory.language_plan(cfg), language=cfg.language, **kw)
+
+
+class TurnFollower(unittest.IsolatedAsyncioTestCase):
+    async def test_decides_the_turn_without_touching_the_voice(self):
         cfg = SARVAM_AGENT
-        tracker = LanguageTracker(cfg.language, cfg.follow_languages())
-        switches = []
-        follower = LanguageFollower(tracker, factory.language_plan(cfg), on_switch=lambda turn, line: switches.append(line))
-        down, up = await run_test(
-            follower,
-            frames_to_send=[context_frame("Talk in English please")],
-            expected_down_frames=[TTSUpdateSettingsFrame, LLMContextFrame],
+        tracker = LanguageTracker(cfg.language, cfg.spoken_languages())
+        switches, turns = [], []
+        follower = LanguageFollower(
+            tracker, factory.language_plan(cfg), on_switch=lambda turn, line: switches.append(line), on_turn=turns.append
         )
-        update = down[0]
-        self.assertEqual(update.delta.language, "en-IN")
-        self.assertEqual(update.delta.voice, cfg.voice_for("en-IN"))
+        down, up = await run_test(follower, frames_to_send=[context_frame("Talk in English please")])
+        self.assertEqual([type(f) for f in down], [LLMContextFrame])  # the voice follows the reply itself
         self.assertEqual(up, [])  # Sarvam hears every language: no speech-model change
         self.assertEqual(switches, ["Language switched to English: the caller asked for it."])
-        self.assertEqual(tracker.current, "en-IN")
+        self.assertEqual((tracker.current, turns[0].reason), ("en-IN", "asked"))
 
     async def test_same_turn_again_after_a_tool_call_is_not_decided_twice(self):
         cfg = SARVAM_AGENT
-        tracker = LanguageTracker(cfg.language, cfg.follow_languages())
-        follower = LanguageFollower(tracker, factory.language_plan(cfg))
+        turns = []
+        follower = LanguageFollower(LanguageTracker(cfg.language, cfg.spoken_languages()), factory.language_plan(cfg), on_turn=turns.append)
         frame = context_frame("Talk in English please")
-        down, _ = await run_test(follower, frames_to_send=[frame, LLMContextFrame(context=frame.context)])
-        self.assertEqual([type(f) for f in down], [TTSUpdateSettingsFrame, LLMContextFrame, LLMContextFrame])
-
-    async def test_no_switch_no_update(self):
-        cfg = SARVAM_AGENT
-        follower = LanguageFollower(LanguageTracker(cfg.language, cfg.follow_languages()), factory.language_plan(cfg))
-        down, up = await run_test(follower, frames_to_send=[context_frame("எனக்கு புதுசா ஒரு PC வாங்கணும்.")])
-        self.assertEqual([type(f) for f in down], [LLMContextFrame])
+        await run_test(follower, frames_to_send=[frame, LLMContextFrame(context=frame.context)])
+        self.assertEqual(len(turns), 1)
 
     async def test_navana_switches_its_speech_model(self):
         cfg = NAVANA_AGENT
-        follower = LanguageFollower(LanguageTracker(cfg.language, cfg.follow_languages()), factory.language_plan(cfg))
+        follower = LanguageFollower(LanguageTracker(cfg.language, cfg.spoken_languages()), factory.language_plan(cfg))
         down, up = await run_test(
             follower,
             frames_to_send=[context_frame("Hindi mein baat kijiye please")],
-            expected_down_frames=[TTSUpdateSettingsFrame, LLMContextFrame],
+            expected_down_frames=[LLMContextFrame],
             expected_up_frames=[STTUpdateSettingsFrame],
         )
-        self.assertEqual(down[0].delta.language, "hi-IN")
-        self.assertEqual(down[0].delta.voice, "kayal")  # Navana voices speak every language
         self.assertEqual(up[0].delta.model, "hi-en-banking-v2-8khz")
 
     async def test_navana_english_keeps_the_speech_model(self):
         cfg = NAVANA_AGENT
-        follower = LanguageFollower(LanguageTracker(cfg.language, cfg.follow_languages()), factory.language_plan(cfg))
-        down, up = await run_test(follower, frames_to_send=[context_frame("Talk in English please")])
-        self.assertEqual([type(f) for f in down], [TTSUpdateSettingsFrame, LLMContextFrame])
+        follower = LanguageFollower(LanguageTracker(cfg.language, cfg.spoken_languages()), factory.language_plan(cfg))
+        _, up = await run_test(follower, frames_to_send=[context_frame("Talk in English please")])
         self.assertEqual(up, [])
+
+
+class VoiceFollowsTheReply(unittest.IsolatedAsyncioTestCase):
+    async def test_switches_before_the_first_word(self):
+        cfg = SARVAM_AGENT
+        voices = []
+        follower = follower_for(cfg, on_voice=lambda language, voice: voices.append((language, voice)))
+        down, _ = await run_test(follower, frames_to_send=reply("Sure, ", "the price of this laptop is ₹45,000."))
+        self.assertEqual(
+            [type(f) for f in down],
+            [LLMFullResponseStartFrame, TTSUpdateSettingsFrame, LLMTextFrame, LLMTextFrame, LLMFullResponseEndFrame],
+        )
+        self.assertEqual((down[1].delta.language, down[1].delta.voice), ("en-IN", cfg.voice_for("en-IN")))
+        self.assertEqual(voices, [("en-IN", cfg.voice_for("en-IN"))])
+        self.assertEqual(follower.language, "en-IN")
+
+    async def test_same_language_no_update(self):
+        down, _ = await run_test(follower_for(SARVAM_AGENT), frames_to_send=reply("இந்த லேப்டாப் விலை ₹45,000."))
+        self.assertNotIn(TTSUpdateSettingsFrame, [type(f) for f in down])
+
+    async def test_brand_name_at_the_start_doesnt_decide(self):
+        cfg = AgentConfig(language="en-IN", voice="dev_en_conversational", stt_provider="sarvam", tts_provider="sarvam", auto_detect_language=True)
+        down, _ = await run_test(follower_for(cfg), frames_to_send=reply("Nuke PC ", "में आपका स्वागत है, आप कौन सा लैपटॉप देख रहे हैं?"))
+        update = next(f for f in down if isinstance(f, TTSUpdateSettingsFrame))
+        self.assertEqual(update.delta.language, "hi-IN")
+        self.assertEqual(catalog.gender(catalog.find_voice("sarvam", update.delta.voice)), "male")
+
+    async def test_short_reply_never_moves_the_voice(self):
+        down, _ = await run_test(follower_for(SARVAM_AGENT), frames_to_send=reply("OK."))
+        self.assertNotIn(TTSUpdateSettingsFrame, [type(f) for f in down])
+
+    async def test_frames_during_the_hold_keep_their_order(self):
+        down, _ = await run_test(
+            follower_for(SARVAM_AGENT),
+            frames_to_send=[LLMFullResponseStartFrame(), LLMTextFrame("Let me"), TTSSpeakFrame("One moment."), LLMTextFrame(" check the price for you."), LLMFullResponseEndFrame()],
+        )
+        self.assertEqual(
+            [type(f) for f in down],
+            [LLMFullResponseStartFrame, TTSUpdateSettingsFrame, LLMTextFrame, TTSSpeakFrame, LLMTextFrame, LLMFullResponseEndFrame],
+        )
+
+    async def test_interruption_drops_what_is_held(self):
+        follower = follower_for(SARVAM_AGENT)
+        down, _ = await run_test(
+            follower,
+            frames_to_send=[LLMFullResponseStartFrame(), LLMTextFrame("Sure"), SleepFrame(sleep=0.05), InterruptionFrame()],
+        )
+        self.assertEqual([type(f) for f in down], [LLMFullResponseStartFrame, InterruptionFrame])
+        self.assertEqual(follower.language, "ta-IN")
+
+    async def test_wrong_language_is_noted(self):
+        notes = []
+        follower = follower_for(SARVAM_AGENT, expected=lambda: "ta-IN", on_note=notes.append)
+        await run_test(follower, frames_to_send=reply("Sure, the price of this laptop is ₹45,000."))
+        self.assertEqual(notes, ["The agent replied in English letters instead of Tamil."])
+        notes.clear()
+        await run_test(follower_for(SARVAM_AGENT, expected=lambda: "ta-IN", on_note=notes.append), frames_to_send=reply("விலை ₹45,000."))
+        self.assertEqual(notes, [])
+
+    def test_devanagari_is_the_calls_hindi_or_marathi(self):
+        text = "मला नवीन संगणक पाहिजे"
+        self.assertEqual(script_language(text, ["en-IN", "hi-IN", "mr-IN"], "mr-IN"), "mr-IN")
+        self.assertEqual(script_language(text, ["en-IN", "hi-IN", "mr-IN"], "en-IN"), "hi-IN")
+        self.assertEqual(script_language(text, ["en-IN", "mr-IN"], "en-IN"), "mr-IN")
+        self.assertIsNone(script_language("నమస్కారం", ["en-IN", "hi-IN"], "en-IN"))  # not a call language
+
+
+class EveryVoiceProvider(unittest.IsolatedAsyncioTestCase):
+    """The voice follows the reply the same way with Sarvam, Navana, Gnani and Plivo voices, and never
+    changes the speaker's gender."""
+
+    async def switched_to(self, cfg: AgentConfig, *chunks: str) -> TTSSettings:
+        down, _ = await run_test(follower_for(cfg), frames_to_send=reply(*chunks))
+        return next(f for f in down if isinstance(f, TTSUpdateSettingsFrame)).delta
+
+    async def test_navana_keeps_its_voice_and_changes_the_language(self):
+        delta = await self.switched_to(NAVANA_AGENT, "Sure, the price of this laptop is ₹45,000.")
+        self.assertEqual((delta.language, delta.voice), ("en-IN", "kayal"))
+
+    async def test_gnani_classic_moves_to_a_man_who_speaks_tamil(self):
+        delta = await self.switched_to(GNANI_AGENT, "இந்த லேப்டாப் விலை ₹45,000 ஆகும்.")
+        voice = catalog.find_voice("gnani", delta.voice)
+        self.assertEqual((delta.language, catalog.gender(voice)), ("ta-IN", "male"))
+        self.assertTrue(catalog.voice_fits(voice, "ta-IN"))
+        tts = factory.make_tts(GNANI_AGENT, 8000)
+        await tts._update_settings(delta)
+        self.assertEqual((tts._settings.voice, tts._settings.model), (voice["name"], voice["model"]))
+
+    async def test_plivo_moves_to_a_woman_who_speaks_hindi(self):
+        delta = await self.switched_to(PLIVO_AGENT, "इस लैपटॉप की कीमत ₹45,000 है।")
+        voice = catalog.find_voice("plivo", delta.voice)
+        self.assertEqual((delta.language, voice["language"], catalog.gender(voice)), ("hi-IN", "hi-IN", "female"))
+
+    def test_languages_without_a_voice_of_the_same_gender_are_not_offered(self):
+        # Plivo has no woman's voice in Telugu or Gujarati: a woman's agent doesn't switch to them.
+        spoken = PLIVO_AGENT.spoken_languages()
+        self.assertEqual(spoken[0], "ta-IN")
+        self.assertIn("hi-IN", spoken)
+        self.assertNotIn("te-IN", spoken)
+        self.assertNotIn("gu-IN", spoken)
+        self.assertEqual(set(factory.language_plan(PLIVO_AGENT).voices), set(spoken))
+        self.assertNotIn("Telugu", PLIVO_AGENT.language_rule())
+        # Navana and Gnani v3 voices speak every language they offer.
+        self.assertEqual(NAVANA_AGENT.spoken_languages(), NAVANA_AGENT.follow_languages())
+        gnani3 = GNANI_AGENT.model_copy(update={"voice": "v3:Lakshmi"})
+        self.assertEqual(gnani3.spoken_languages(), gnani3.follow_languages())
+
+    def test_never_the_other_gender(self):
+        for provider in ("sarvam", "navana", "gnani", "plivo"):
+            for main in catalog.voices(provider):
+                g = catalog.gender(main)
+                for language in catalog.part(provider, "tts")["languages"]:
+                    picked = catalog.matching_voice(provider, main["id"], language)
+                    if picked and picked != main["id"]:
+                        other = catalog.find_voice(provider, picked)
+                        same = other["name"].lower() == main["name"].lower() or (g is not None and catalog.gender(other) == g)
+                        self.assertTrue(same, f"{provider} {main['id']} -> {picked} for {language}")
+
+
+class SarvamLanguageReset(unittest.IsolatedAsyncioTestCase):
+    """Sarvam keeps the first language it detects for the whole call unless told to detect again."""
+
+    def make(self, language=None):
+        from app.voice.sarvam_stt import SarvamAutoLanguageSTTService
+
+        stt = SarvamAutoLanguageSTTService(
+            api_key="test", sample_rate=8000, settings=SarvamAutoLanguageSTTService.Settings(language=language, mode="transcribe")
+        )
+        sent, errors = [], []
+
+        async def send_json(payload):
+            sent.append(payload)
+            return True
+
+        async def push_error(**kw):
+            errors.append(kw)
+
+        stt._send_json, stt.push_error = send_json, push_error
+        return stt, sent, errors
+
+    async def final(self, stt, text="नमस्ते"):
+        stt.push_frame = lambda *a, **k: asyncio.sleep(0)
+        stt.emit_stt_usage_metrics = lambda: asyncio.sleep(0)
+        stt._trace_transcription = lambda *a, **k: asyncio.sleep(0)
+        await stt._handle_final_transcript({"text": text, "language": "hi-IN"})
+
+    async def test_resets_after_every_final(self):
+        stt, sent, _ = self.make()
+        await self.final(stt)
+        await self.final(stt)
+        self.assertEqual(sent, [{"event": "config.update", "language_code": "auto"}] * 2)
+
+    async def test_fixed_language_never_resets(self):
+        stt, sent, _ = self.make(language="hi-IN")
+        await self.final(stt)
+        self.assertEqual(sent, [])
+
+    async def test_a_rejected_reset_stops_quietly(self):
+        stt, sent, errors = self.make()
+        await self.final(stt)
+        await stt._handle_error({"event": "error", "data": {"code": "invalid_config", "message": "language_code"}})
+        self.assertEqual(errors, [])  # not reported: the pipeline would end the call
+        await self.final(stt)
+        self.assertEqual(len(sent), 1)
+        await stt._handle_error({"event": "error", "data": {"message": "something else"}})
+        self.assertEqual(len(errors), 1)  # other errors still go through
+
+    def test_factory_uses_it_for_both_turn_modes(self):
+        from app.voice.sarvam_stt import LanguageResetMixin
+
+        for mode in ("fast", "sarvam"):
+            stt, _ = factory.make_stt(SARVAM_AGENT.model_copy(update={"turn_detection": mode}), 8000)
+            self.assertIsInstance(stt, LanguageResetMixin, mode)
+
+
+class TranscriptLabels(unittest.TestCase):
+    def test_caller_and_agent_lines_say_their_language(self):
+        from app.voice.call_metrics import CallMetricsObserver
+
+        metrics = CallMetricsObserver()
+        metrics.transcript.append({"role": "user", "text": "Mujhe gaming laptop chahiye", "at": 0, "stt_language": "en-IN"})
+        tracker = LanguageTracker("en-IN", ["en-IN", "hi-IN"])
+        metrics.label_caller_turn(tracker.observe("Mujhe gaming laptop chahiye"))
+        line = metrics.transcript[-1]
+        self.assertEqual((line["language"], line["heard"], line["stt_language"]), ("hi-IN", "hi-IN", "en-IN"))
+        self.assertTrue(line["reason"].startswith("words hi"))
+        metrics.reply_voice = lambda: ("hi-IN", "kavya_hi_conversational")
+        metrics._bot_voice = metrics.reply_voice()
+        metrics._bot_text = ["जी, बताइए।"]
+        metrics.add_note("The agent replied in English letters instead of Hindi.")
+        metrics._flush_bot_text()
+        agent, note = metrics.transcript[-2:]
+        self.assertEqual((agent["role"], agent["language"], agent["voice"]), ("agent", "hi-IN", "kavya_hi_conversational"))
+        self.assertEqual(note["role"], "event")
 
 
 class LLMNote(unittest.TestCase):
     def test_request_carries_the_note_and_the_context_does_not(self):
         llm = factory.make_llm(SARVAM_AGENT)
         self.assertIsInstance(llm, SarvamLLMService)
-        tracker = LanguageTracker("ta-IN", SARVAM_AGENT.follow_languages())
+        tracker = LanguageTracker("ta-IN", SARVAM_AGENT.spoken_languages())
         tracker.observe("Talk in English please")
         llm.set_reply_note(tracker.reply_note)
         messages = [{"role": "system", "content": "prompt"}, {"role": "user", "content": "Talk in English please"}]

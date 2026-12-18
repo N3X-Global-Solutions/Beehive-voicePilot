@@ -23,7 +23,7 @@ from app.providers.gnani import GnaniSTTService, GnaniTTSService
 from app.providers.navana import NavanaSTTService, NavanaTTSService, follow_model, stt_model
 from app.providers.plivo import PlivoTTSService
 from app.voice.language_follow import LanguagePlan, ReplyLanguageNote
-from app.voice.stt_preroll import PrerollSarvamRealtimeSTTService
+from app.voice.sarvam_stt import PrerollSarvamAutoLanguageSTTService, SarvamAutoLanguageSTTService
 from app.voice.tts_text import tts_text_transform
 
 FAST_DEFAULT_END_OF_SPEECH_MS = 300
@@ -49,9 +49,10 @@ class AgentSarvamTTSService(SarvamTTSService):
 
 
 def language_plan(cfg: AgentConfig) -> LanguagePlan:
-    """What following the caller's language may switch on this agent's calls."""
-    languages = cfg.follow_languages()
-    voices = {language: cfg.voice_for(language) for language in languages}
+    """What following the caller's language may switch on this agent's calls: the languages that have
+    a voice of the agent's gender, with that voice, for any voice provider."""
+    languages = cfg.spoken_languages()
+    voices = {language: voice for language in languages if (voice := cfg.voice_for(language))}
     if cfg.stt_provider == "navana":
         return LanguagePlan(languages, voices, stt_model=follow_model, initial_stt_model=stt_model(cfg.language, True))
     return LanguagePlan(languages, voices)
@@ -114,6 +115,7 @@ def make_stt(cfg: AgentConfig, sample_rate: int) -> tuple[STTService, dict]:
 
     settings = SarvamRealtimeSTTService.Settings(
         model=catalog.part("sarvam", "stt")["model"],
+        # Auto: the language is detected afresh each turn (see app.voice.sarvam_stt).
         language=None if cfg.auto_detect_language else cfg.language,
         mode="transcribe",
         stream_type="fast",
@@ -123,7 +125,7 @@ def make_stt(cfg: AgentConfig, sample_rate: int) -> tuple[STTService, dict]:
         # buffered audio and sends speech_end, so Sarvam finalizes without waiting for
         # its own server-side silence window. The pre-roll STT keeps the first words
         # that are spoken before VAD confirms speech.
-        stt = PrerollSarvamRealtimeSTTService(
+        stt = PrerollSarvamAutoLanguageSTTService(
             api_key=config.SARVAM_API_KEY,
             sample_rate=sample_rate,
             keyterms=words,
@@ -134,7 +136,7 @@ def make_stt(cfg: AgentConfig, sample_rate: int) -> tuple[STTService, dict]:
 
     if cfg.end_of_speech_ms:
         settings.silence_duration_ms = cfg.end_of_speech_ms
-    stt = SarvamRealtimeSTTService(api_key=config.SARVAM_API_KEY, sample_rate=sample_rate, keyterms=words, settings=settings)
+    stt = SarvamAutoLanguageSTTService(api_key=config.SARVAM_API_KEY, sample_rate=sample_rate, keyterms=words, settings=settings)
     return stt, {
         "user_turn_strategies": UserTurnStrategies(
             start=[ExternalUserTurnStartStrategy(enable_interruptions=True)],

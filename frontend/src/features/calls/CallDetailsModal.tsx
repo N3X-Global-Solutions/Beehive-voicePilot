@@ -4,10 +4,10 @@ import { Icon } from '@/components/Icon'
 import { Modal } from '@/components/Modal'
 import { Loading, Skeleton } from '@/components/Skeleton'
 import { Avatar, Badge, CopyField, Dot } from '@/components/ui'
-import { api, type CallRow, type CallSession } from '@/lib/api'
+import { api, type CallRow, type CallSession, type TranscriptLine } from '@/lib/api'
 import { publicText } from '@/lib/colors'
 import { duration, formatDate, inr, latencyTone, ms, parseDate } from '@/lib/format'
-import { PROVIDER_NAME } from '@/lib/providers'
+import { LANGUAGE_NAME, PROVIDER_NAME } from '@/lib/providers'
 import { LatencyBars } from './LatencyBars'
 import { CHANNEL_LABEL, STATUS_TONE, statusLabel, type AgentRef } from './useCalls'
 import { OUTCOME } from '@/lib/leads'
@@ -177,6 +177,21 @@ export function CallDetailsModal({
   )
 }
 
+/**
+ * The language label under a transcript line, for calls that followed the caller's language: the
+ * caller line's language (and what speech recognition heard, when it differs), the agent line's voice
+ * language. Administrators also see why the turn was decided as it was.
+ */
+function lineLanguage(l: TranscriptLine, isAdmin: boolean) {
+  const name = (code?: string | null) => (code ? (LANGUAGE_NAME[code] ?? code) : '')
+  if (l.role === 'agent') return l.language ? `${name(l.language)} voice` : ''
+  if (!l.language) return ''
+  const parts = [`Reply in ${name(l.language)}`]
+  if (l.stt_language && l.heard && l.stt_language !== l.heard) parts.push(`speech recognition heard ${name(l.stt_language)}`)
+  if (isAdmin && l.reason) parts.push(l.reason)
+  return parts.join(' · ')
+}
+
 /** The transcript, summary, latency, cost, usage and identifiers of a full call. */
 function CallBody({ c, isAdmin, channel, isPhone }: { c: CallSession; isAdmin: boolean; channel: string; isPhone: boolean }) {
   const b = c.cost_breakdown ?? {}
@@ -247,11 +262,15 @@ function CallBody({ c, isAdmin, channel, isPhone }: { c: CallSession; isAdmin: b
         </div>
         <div className="bubbles compact">
           {c.transcript.length === 0 && <p className="muted small">No transcript was recorded for this call.</p>}
-          {c.transcript.map((l, i) => (
-            <div key={i} className={`bubble ${l.role}`}>
-              {l.role === 'event' ? publicText(l.text) : l.text}
-            </div>
-          ))}
+          {c.transcript.map((l, i) => {
+            const meta = l.role === 'event' ? '' : lineLanguage(l, isAdmin)
+            return (
+              <div key={i} className={`bubble ${l.role}`}>
+                {l.role === 'event' ? publicText(l.text) : l.text}
+                {meta && <span className="meta">{meta}</span>}
+              </div>
+            )
+          })}
         </div>
       </section>
 
