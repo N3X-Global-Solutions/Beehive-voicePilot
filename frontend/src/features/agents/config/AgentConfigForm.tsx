@@ -243,24 +243,9 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
               checked={value.auto_detect_language}
               onChange={(v) => set('auto_detect_language', v)}
               label="Follow the caller's language"
-              hint={`Start in ${languageName}, and switch to another language, voice included, when the caller wants it.`}
+              hint={`Start in ${languageName}, then reply in the language the caller speaks or asks for, and switch the voice with it.`}
             />
           </div>
-          {value.auto_detect_language && (
-            <Field
-              label="Switch language"
-              hint={
-                value.language_switching === 'on_request'
-                  ? 'Stays in the language it is speaking until the caller asks for another one, or says they can’t understand. Speaking another language doesn’t switch it.'
-                  : 'Replies in the language the caller speaks, and switches at once when they ask. A few words of another language don’t switch it.'
-              }
-            >
-              <select value={value.language_switching ?? 'follow'} onChange={(e) => set('language_switching', e.target.value as 'follow' | 'on_request')}>
-                <option value="follow">When they speak or ask</option>
-                <option value="on_request">Only when they ask</option>
-              </select>
-            </Field>
-          )}
           {translateAlert}
         </Section>
         <Section icon="headphones" title="Voice" description={isAdmin ? `The voice the agent speaks with, from ${ttsName}. Change the provider in the Providers tab.` : 'The voice the agent speaks with.'}>

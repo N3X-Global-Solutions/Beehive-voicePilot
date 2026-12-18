@@ -23,7 +23,6 @@ from pipecat.frames.frames import (
     TranscriptionFrame,
     TTSAudioRawFrame,
     TTSTextFrame,
-    TTSUpdateSettingsFrame,
     UserStartedSpeakingFrame,
     UserStoppedSpeakingFrame,
     VADUserStartedSpeakingFrame,
@@ -36,7 +35,6 @@ from pipecat.metrics.metrics import (
     TTSUsageMetricsData,
 )
 from pipecat.observers.base_observer import BaseObserver, FramePushed
-from pipecat.utils.types import NOT_GIVEN, is_given
 
 from app.core import config
 from app.providers.catalog import CallPricing, call_pricing
@@ -60,7 +58,6 @@ class CallMetricsObserver(BaseObserver):
         channel: str = "browser",
         pricing: CallPricing | None = None,
         telephony_rate: tuple[float, int] | None = None,
-        language: str | None = None,
     ):
         super().__init__(observe_every_push=False)
         self._send = send
@@ -87,9 +84,6 @@ class CallMetricsObserver(BaseObserver):
         self.transcript: list[dict] = []
         self._bot_text: list[str] = []
         self.end_reason: str | None = None  # saved as the last transcript line
-        # The language the agent is replying in (it changes when the agent follows the caller), noted
-        # on each agent line; caller lines note the language speech recognition heard.
-        self._reply_language = language
 
         # Latency
         self.turns: list[dict] = []
@@ -190,10 +184,7 @@ class CallMetricsObserver(BaseObserver):
                 self._pending = {"user_stopped_at": now, "ttfb": {}}
         elif isinstance(frame, TranscriptionFrame):
             self._flush_bot_text()
-            line = {"role": "user", "text": frame.text, "at": now}
-            if frame.language:
-                line["language"] = str(frame.language)
-            self.transcript.append(line)
+            self.transcript.append({"role": "user", "text": frame.text, "at": now})
             if self._pending is not None:
                 self._pending.setdefault("transcript_ms", (now - self._pending["user_stopped_at"]) * 1000)
         elif isinstance(frame, LLMTextFrame):
@@ -201,9 +192,6 @@ class CallMetricsObserver(BaseObserver):
                 self._pending.setdefault("llm_first_text_ms", (now - self._pending["user_stopped_at"]) * 1000)
         elif isinstance(frame, TTSTextFrame):
             self._bot_text.append(frame.text)
-        elif isinstance(frame, TTSUpdateSettingsFrame) and is_given(getattr(frame.delta, "language", NOT_GIVEN)) and frame.delta.language:
-            self._flush_bot_text()  # what was said before the switch was in the old language
-            self._reply_language = str(frame.delta.language)
         elif isinstance(frame, TTSAudioRawFrame):
             if self._pending is not None:
                 self._pending.setdefault("tts_first_audio_ms", (now - self._pending["user_stopped_at"]) * 1000)
@@ -263,10 +251,7 @@ class CallMetricsObserver(BaseObserver):
         if self._bot_text:
             text = " ".join(t.strip() for t in self._bot_text if t.strip())
             if text:
-                line = {"role": "agent", "text": text, "at": time.time()}
-                if self._reply_language:
-                    line["language"] = self._reply_language
-                self.transcript.append(line)
+                self.transcript.append({"role": "agent", "text": text, "at": time.time()})
             self._bot_text = []
 
     def add_event(self, text: str) -> None:

@@ -1,7 +1,5 @@
 """Build a call's speech recognition, AI model and voice from the agent's chosen providers."""
 
-from collections.abc import Callable
-
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.services.llm_service import LLMService
@@ -26,7 +24,7 @@ from app.providers.navana import NavanaSTTService, NavanaTTSService, follow_mode
 from app.providers.plivo import PlivoTTSService
 from app.voice.language_follow import LanguagePlan, ReplyLanguageNote
 from app.voice.stt_preroll import PrerollSarvamRealtimeSTTService
-from app.voice.tts_text import text_transform
+from app.voice.tts_text import tts_text_transform
 
 FAST_DEFAULT_END_OF_SPEECH_MS = 300
 
@@ -117,8 +115,7 @@ def make_stt(cfg: AgentConfig, sample_rate: int) -> tuple[STTService, dict]:
     settings = SarvamRealtimeSTTService.Settings(
         model=catalog.part("sarvam", "stt")["model"],
         language=None if cfg.auto_detect_language else cfg.language,
-        # Following the caller: keep English words in English letters (see config.SARVAM_STT_FOLLOW_MODE).
-        mode=config.SARVAM_STT_FOLLOW_MODE if cfg.auto_detect_language else "transcribe",
+        mode="transcribe",
         stream_type="fast",
     )
     if uses_fast_turns(cfg):
@@ -146,12 +143,9 @@ def make_stt(cfg: AgentConfig, sample_rate: int) -> tuple[STTService, dict]:
     }
 
 
-def make_tts(cfg: AgentConfig, sample_rate: int, language: Callable[[], str] | None = None) -> TTSService:
-    """`language` gives the reply language as the call goes (it changes when the agent follows the
-    caller); without it, the agent's own language."""
-    # Digits the LLM still writes become spoken words ("14000" -> "fourteen thousand"), and phone
-    # numbers are read digit by digit in the reply's language.
-    transforms = [("*", text_transform(language or (lambda: cfg.language)))]
+def make_tts(cfg: AgentConfig, sample_rate: int) -> TTSService:
+    # Digits the LLM still writes become spoken words ("14000" -> "fourteen thousand").
+    transforms = [("*", tts_text_transform)]
     if cfg.tts_provider == "navana":
         return NavanaTTSService(voice=cfg.voice, language=cfg.language, pace=cfg.pace, sample_rate=sample_rate, text_transforms=transforms)
     if cfg.tts_provider == "gnani":
