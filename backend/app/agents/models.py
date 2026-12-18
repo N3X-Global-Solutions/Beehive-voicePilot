@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.providers import catalog
 from app.providers.catalog import LANGUAGES, SCRIPTS  # noqa: F401  (re-exported)
-from app.voice.language import join_names
+from app.voice.language import join_names, tag_for
 
 
 class CaptureField(BaseModel):
@@ -31,6 +31,9 @@ class AgentConfig(BaseModel):
     # app.voice.language). The voice switches with it: language_voices picks the voice for a language
     # the agent's own voice can't speak; unset languages get the closest match (catalog.matching_voice).
     auto_detect_language: bool = False
+    # While following the caller: "follow" switches when the caller speaks another language or asks
+    # for one; "on_request" only when they ask (or say they can't understand the current one).
+    language_switching: Literal["follow", "on_request"] = "follow"
     language_voices: dict[str, str] = Field(default_factory=dict)
     voice: str = "simran_enhi_customer"  # an id from the TTS provider's voice list
     pace: float = Field(default=1.0, ge=0.5, le=2.0)
@@ -145,14 +148,42 @@ class AgentConfig(BaseModel):
     def language_rule(self) -> str:
         name = LANGUAGES[self.language]
         if self.auto_detect_language:
-            # The same every turn, so the prompt cache holds: the turn's language comes in a note
-            # on the caller's latest message (app.voice.language.LanguageTracker.reply_note).
+            # The same every turn, so the prompt cache holds. The model chooses each reply's language
+            # and names it in a tag the code reads to switch the voice (app.voice.language).
+            languages = self.follow_languages()
+            tags = ", ".join(tag_for(c) for c in languages)
+            if self.language_switching == "on_request":
+                spoken = (
+                    "Otherwise keep to the language your last reply was in, whatever language the caller speaks: "
+                    "switch only when they ask for a language, or say they can't understand you."
+                )
+                after_request = "keep to it, even when they speak another language, until they ask for another one"
+            else:
+                spoken = (
+                    "Otherwise reply in the language the caller is speaking: when they say a whole sentence in "
+                    "another of your languages, switch to it."
+                )
+                after_request = (
+                    "keep to it even if they mix in words of another language, until they ask for another one or "
+                    "clearly carry on speaking another language"
+                )
             return (
-                f"You can speak {join_names(self.follow_languages())}. Start in {name}. Callers may switch "
-                "language or ask you to. Every caller message ends with a system note in square brackets that "
-                "says which language to reply in: always reply in exactly that language and its script "
-                "(English in the Latin alphabet), even when earlier replies or these instructions are in "
-                "another language. The note is not from the caller: never mention, repeat or answer it."
+                f"You can speak {join_names(languages)}. Begin every reply with the name of the "
+                f"language you are replying in, in angle brackets: {tags}. The tag is not spoken. Choose the language of each reply "
+                "like this. When the caller asks for a language, in any words (\"talk in English\", \"can you change "
+                "to Telugu?\", \"हिंदी में बोलिए\", \"தமிழ்ல பேசுங்க\"), switch to it at once and don't ask them to "
+                f"confirm; {after_request}. When they complain that you haven't switched, or that they can't follow "
+                "you, they want the other language: \"you are not changing to English, you are speaking Telugu\" "
+                f"means reply in English. {spoken} Speech recognition sometimes writes English in an Indian script, "
+                "or an Indian language in English letters, so go by the words, not the letters: \"కెన్ యు చేంజ్ టు "
+                "ఇంగ్లీష్?\" is English (\"can you change to English?\"), and \"naaku room kaavaali\" is Telugu. A short "
+                "reply (ok, yes, haan, a name or a number) or a few English words inside a sentence never change the "
+                "language. If they ask for just one thing in another language, like \"say the number in English\", "
+                "give that reply in that language, then go back. Never switch to a language the caller hasn't spoken "
+                "or asked for. If they ask for a language you can't speak, say so in a few words and offer the ones "
+                "you can. Write the whole reply in the language its tag names: never mix two "
+                "Indian languages in one reply, and don't add a sentence in another language. Write it in that "
+                "language's own script (English in the Latin alphabet), keeping names and brand names as they are."
             )
         if self.language == "en-IN":
             return "Always reply in English."
@@ -190,8 +221,12 @@ class AgentConfig(BaseModel):
             "exclamation mark for genuine warmth or excitement (a greeting, good news, thanks), but not on "
             "every sentence, or you will sound over-excited.",
             self.number_rule(),
-            "Read phone numbers, OTPs, PINs, account numbers and other codes one digit at a time, written "
-            "as words, with a short pause (a comma) between groups of digits.",
+            # The voice reads phone numbers digit by digit in the reply's language (app.voice.tts_text):
+            # spelling a long number out in words, the model dropped a digit on a real call.
+            "A phone number is not an amount: always write it in digits, exactly as you were given it, like "
+            "+91 98765 43210, in every language, and never in words; the voice reads it out one digit at a time "
+            "in the language you are speaking. Read OTPs, PINs, account numbers and other codes one digit at a time, "
+            "written as words, with a short pause (a comma) between groups of digits.",
             "Write times and dates as spoken words, like 'ten thirty in the morning' or 'fifth of March', "
             "and spell out abbreviations and symbols, like 'doctor' for 'Dr.' and 'percent' for '%'.",
         ]
