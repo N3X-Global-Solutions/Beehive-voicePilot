@@ -18,9 +18,9 @@ class CaptureField(BaseModel):
 
 
 class AgentConfig(BaseModel):
-    greeting: str = "Hello! How can I help you today?"
+    greeting: str = "Hello, how can I help you today?"
     instructions: str = (
-        "You are a friendly, helpful voice assistant. Keep replies short and conversational."
+        "You are a polite, professional voice assistant. Keep replies short and clear."
     )
     # One provider per part of the pipeline (see app/providers/catalog.py).
     stt_provider: Literal["sarvam", "navana", "gnani"] = "sarvam"
@@ -34,13 +34,20 @@ class AgentConfig(BaseModel):
     language_voices: dict[str, str] = Field(default_factory=dict)
     voice: str = "simran_enhi_customer"  # an id from the TTS provider's voice list
     pace: float = Field(default=1.0, ge=0.5, le=2.0)
+    # "professional": calm and to the point, sorry only when something went wrong, no exclamation marks
+    # (they are also taken out before the voice, which reads them with extra emotion). "friendly": warm
+    # and expressive. Agents saved before this setting existed are professional.
+    speaking_style: Literal["professional", "friendly"] = "professional"
+    # "english": numbers (amounts, phone numbers, OTPs, times...) are spoken in English in every language,
+    # phone numbers and codes one digit at a time (app.voice.tts_text). "reply": in the reply's language.
+    number_language: Literal["english", "reply"] = "english"
     temperature: float = Field(default=0.3, ge=0.0, le=1.0)
     max_call_seconds: int = Field(default=180, ge=30, le=1800)
     idle_timeout_secs: float = Field(default=12.0, ge=4.0, le=60.0)
     end_call_enabled: bool = True
-    goodbye_message: str = "Thank you for calling. Goodbye!"
+    goodbye_message: str = "Thank you for calling. Have a good day."
     nudge_message: str = "Are you still there?"  # said after the caller is silent for idle_timeout_secs
-    repeat_message: str = "Sorry, could you say that again?"  # said if the LLM fails on a turn
+    repeat_message: str = "Could you please repeat that?"  # said if the LLM fails on a turn
     # The client's own APIs (custom tools) are set up on the Integrations page, not here: see
     # app.integrations.custom_tools. Old configs' "tools" are moved there at startup.
     # Turn detection: "sarvam" = Sarvam's server-side VAD decides when the caller stopped
@@ -162,8 +169,46 @@ class AgentConfig(BaseModel):
             f"and use common English words the way {name} speakers naturally do."
         )
 
+    def tone_rule(self) -> str:
+        if self.speaking_style == "friendly":
+            return (
+                "Sound warm and expressive, like a real person. Punctuation shapes your tone of voice: use an "
+                "exclamation mark for genuine warmth or excitement (a greeting, good news, thanks), but not on "
+                "every sentence, or you will sound over-excited."
+            )
+        return (
+            "Speak like an experienced customer-service professional: calm, polite, clear and to the point. "
+            "Don't over-apologise: say sorry at most once, and only when something has actually gone wrong. "
+            "Never use emotional filler such as 'I'm so sorry', 'I completely understand how you feel', "
+            "'Great question', 'Absolutely' or 'Wonderful', and don't praise the caller. Never use "
+            "exclamation marks. Acknowledge in a word or two, then answer."
+        )
+
+    def number_rules(self) -> list[str]:
+        """How to write numbers so the voice says them right."""
+        if self.number_language == "english":
+            # app.voice.tts_text reads the digits aloud in English: deterministic, unlike number words
+            # the model writes itself (it dropped digits of phone numbers that way).
+            return [
+                "Write every number as digits, never as words, whatever language you reply in: the voice "
+                "reads all numbers aloud in English. Write amounts with the rupee sign and Indian comma "
+                "grouping, like ₹14,000, ₹1,50,000 or ₹25 lakh; phone numbers in two groups of five digits, "
+                "like 98765 43210; OTPs, PINs and account numbers as plain digits; times like 10:30 AM; and "
+                "dates with the month name, like 5 March. Copy numbers from your instructions and tools "
+                "exactly: never drop, add or change a digit.",
+                "Spell out abbreviations, like 'doctor' for 'Dr.'.",
+            ]
+        return [
+            self.number_rule(),
+            "Read phone numbers, OTPs, PINs, account numbers and other codes one digit at a time, written "
+            "as words, with a short pause (a comma) between groups of digits.",
+            "Write times and dates as spoken words, like 'ten thirty in the morning' or 'fifth of March', "
+            "and spell out abbreviations and symbols, like 'doctor' for 'Dr.' and 'percent' for '%'.",
+        ]
+
     def number_rule(self) -> str:
-        """Numbers as spoken words, so the voice says "fourteen thousand", never reads "14000"."""
+        """Numbers as spoken words in the reply language, so the voice says "fourteen thousand", never
+        reads "14000" (number_language "reply")."""
         rule = (
             "Never write digits for amounts, prices or quantities. Write them as spoken words, the way a person "
             "says them aloud, using the Indian system of thousand, lakh and crore."
@@ -186,14 +231,8 @@ class AgentConfig(BaseModel):
             "Keep replies to one or two short sentences.",
             language_rule,
             # Everything below is read aloud by the voice, so write it the way it is spoken.
-            "Sound warm and expressive, like a real person. Punctuation shapes your tone of voice: use an "
-            "exclamation mark for genuine warmth or excitement (a greeting, good news, thanks), but not on "
-            "every sentence, or you will sound over-excited.",
-            self.number_rule(),
-            "Read phone numbers, OTPs, PINs, account numbers and other codes one digit at a time, written "
-            "as words, with a short pause (a comma) between groups of digits.",
-            "Write times and dates as spoken words, like 'ten thirty in the morning' or 'fifth of March', "
-            "and spell out abbreviations and symbols, like 'doctor' for 'Dr.' and 'percent' for '%'.",
+            self.tone_rule(),
+            *self.number_rules(),
         ]
         if self.end_call_enabled:
             rules.append(

@@ -16,6 +16,8 @@ export type AgentConfig = {
   language_voices?: Record<string, string>
   voice: string
   pace: number
+  speaking_style: 'professional' | 'friendly' // professional: calm, no over-apologising, no exclamation marks
+  number_language: 'english' | 'reply' // english: numbers spoken in English in every language, phone numbers digit by digit
   temperature: number
   max_call_seconds: number
   idle_timeout_secs: number
