@@ -226,6 +226,11 @@ class AgentConfig(BaseModel):
                 "like 98765 43210; OTPs, PINs and account numbers as plain digits; times like 10:30 AM; and "
                 "dates with the month name, like 5 March. Copy numbers from your instructions and tools "
                 "exactly: never drop, add or change a digit.",
+                "The word right after a number, saying what it counts or measures, is also written in English, in "
+                "Latin letters, whatever language you reply in, and so is the month in a date and the unit after "
+                "an amount: write '2 nights', '3 rooms', '5 days', '2 years warranty', '5 March' and '₹4,500 per "
+                "night', never '2 இரவு', '2 रातें' or '5 மார்ச்'. The rest of the sentence stays in the reply's "
+                "language.",
                 "Spell out abbreviations, like 'doctor' for 'Dr.'.",
             ]
         return [
