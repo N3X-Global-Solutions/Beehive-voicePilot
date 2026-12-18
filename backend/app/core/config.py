@@ -21,11 +21,6 @@ def env_float(name: str, default: float) -> float:
 # Voice AI providers. Each agent picks one per part (speech recognition, AI model, voice);
 # a provider is usable once its key is set. See app/providers/catalog.py.
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY", "")
-# Sarvam speech recognition for agents that follow the caller's language. "codemix" keeps English
-# words in English letters ("Can you change to English?", "premium room"); "transcribe" writes the
-# whole utterance in the script of the language it guessed, so a caller's English could come back
-# in Telugu letters. Set to "transcribe" to go back to the old behaviour.
-SARVAM_STT_FOLLOW_MODE = os.getenv("SARVAM_STT_FOLLOW_MODE", "codemix").strip() or "codemix"
 # Navana (Bodhi) keys from platform.navana.ai (bd_...). A legacy bodhi.navana.ai account also
 # needs NAVANA_CUSTOMER_ID and NAVANA_STT_URL=wss://bodhi.navana.ai.
 NAVANA_API_KEY = os.getenv("NAVANA_API_KEY", "")

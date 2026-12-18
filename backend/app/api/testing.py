@@ -19,7 +19,7 @@ from app.providers import catalog
 from app.providers.factory import chat_request
 from app.providers.llm import LLMError, record_llm_charge, translate_phrases
 from app.outreach.runtime import prepare_call
-from app.voice.language import ReplyLanguage, last_caller_text, strip_tags
+from app.voice.language import LanguageTracker, with_note
 
 router = APIRouter(tags=["testing"])
 
@@ -59,20 +59,14 @@ async def chat(agent_id: str, body: ChatIn, who: Principal = Depends(principal),
         for t in setup.tools
     ]
     first_new = len(messages)  # what this turn adds is returned, so the next turn keeps tool results
-    # Following the caller's language works as on a call: the model tags each reply's language, the
-    # request shows the earlier replies tagged (the returned messages don't), and the tag is never
-    # shown. The language of the agent's last reply comes back with the history
-    # (its "language" key).
-    reply_language = (
-        ReplyLanguage(
-            cfg.language,
-            cfg.follow_languages(),
-            current=_last_reply_language(body.messages),
-            switching=cfg.language_switching,
-        )
-        if cfg.auto_detect_language
-        else None
-    )
+    # Following the caller's language works as on a call: the caller's turns so far decide the
+    # language, and the request carries the note (the returned messages don't).
+    tracker = LanguageTracker(cfg.language, cfg.follow_languages()) if cfg.auto_detect_language else None
+    if tracker:
+        for m in history:
+            if m["role"] == "user" and m["content"].strip():
+                tracker.observe(m["content"])
+    note = tracker.reply_note() if tracker else None
     tool_log: list[dict] = []
     cost = 0.0
     ended = False
@@ -81,24 +75,14 @@ async def chat(agent_id: str, body: ChatIn, who: Principal = Depends(principal),
 
     async with httpx.AsyncClient(timeout=30) as client:
         for _ in range(4):  # at most 3 tool rounds, then a final answer
-            data = await _chat(client, provider, reply_language.prepare(messages) if reply_language else messages, cfg.temperature, tools, db, source="chat", agent_id=agent.id)
+            data = await _chat(client, provider, with_note(messages, note), cfg.temperature, tools, db, source="chat", agent_id=agent.id)
             cost += data["_cost_inr"]
             message = data["choices"][0]["message"]
             calls = message.get("tool_calls") or []
             if not calls:
                 reply = message.get("content") or ""
-                # As on a call: a reply whose text contradicts its language tag is asked for again.
-                fix = reply_language.recheck_reply(reply, last_caller_text(messages)) if reply_language else None
-                if fix:
-                    request = [*reply_language.prepare(messages), fix]
-                    again = await _chat(client, provider, request, cfg.temperature, tools, db, source="chat", agent_id=agent.id)
-                    cost += again["_cost_inr"]
-                    retried = again["choices"][0]["message"]
-                    if not retried.get("tool_calls") and retried.get("content"):
-                        reply = retried["content"]
                 break
-            content = message.get("content")
-            messages.append({"role": "assistant", "content": strip_tags(content) if content else content, "tool_calls": calls})
+            messages.append({"role": "assistant", "content": message.get("content"), "tool_calls": calls})
             for call in calls:
                 name = call["function"]["name"]
                 try:
@@ -118,26 +102,15 @@ async def chat(agent_id: str, body: ChatIn, who: Principal = Depends(principal),
                 reply = cfg.goodbye_message
                 break
 
-    language = reply_language.current if reply_language else cfg.language
-    if reply_language and not ended:  # ended: the reply is the agent's goodbye line, not the model's
-        language, reply = reply_language.read(reply)
     return {
         "reply": reply,
-        "messages": [*messages[first_new:], {"role": "assistant", "content": reply, "language": language}],
+        "messages": [*messages[first_new:], {"role": "assistant", "content": reply}],
         "tool_calls": tool_log,
         "ended": ended,
-        "language": language,
+        "language": tracker.current if tracker else cfg.language,
         "latency_ms": round((time.perf_counter() - started) * 1000),
         "cost_inr": round(cost, 4) if who.is_admin else None,  # provider cost is admin-only
     }
-
-
-def _last_reply_language(raw: list[dict]) -> str:
-    """The language of the agent's last reply, as this endpoint returned it ("" if none yet)."""
-    for m in reversed(raw):
-        if m.get("role") == "assistant" and isinstance(m.get("language"), str) and m["language"]:
-            return m["language"]
-    return ""
 
 
 def _history(raw: list[dict]) -> list[dict]:

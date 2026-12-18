@@ -12,9 +12,6 @@ export type AgentConfig = {
   instructions: string
   language: string
   auto_detect_language: boolean
-  // While following the caller: switch when the caller speaks or asks for another language ('follow'),
-  // or only when they ask for one ('on_request').
-  language_switching?: 'follow' | 'on_request'
   // While following the caller: the voice for each other language. Unset = the closest match (matchingVoice).
   language_voices?: Record<string, string>
   voice: string
@@ -309,7 +306,7 @@ export type CallSession = {
   cost_inr: number | null // null for client logins (provider cost is administrator-only)
   cost_breakdown: CostBreakdown | null
   providers: Partial<Record<PartKind, ProviderId>> | null // empty for calls before provider choice (all Sarvam); null for clients
-  transcript: { role: 'user' | 'agent' | 'event'; text: string; language?: string }[]
+  transcript: { role: 'user' | 'agent' | 'event'; text: string }[]
   latency_turns: LatencyTurn[]
   error: string
   lead_id: string
