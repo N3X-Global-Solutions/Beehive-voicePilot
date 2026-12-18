@@ -9,7 +9,8 @@ Numbers (AgentConfig.number_language):
   system prompt asks the model to write numbers as digits, and this turns them into English words: a
   Tamil or Hindi reply says "fourteen thousand rupees", and a mobile number is read one digit at a time
   ("nine eight seven six five, four three two one zero"). Left as digits, the voice would read them in
-  its own language, a phone number often as one big number.
+  its own language, a phone number often as one big number. The word a number counts is said in
+  English too ("2 இரவு" -> "two nights", see app.voice.number_units).
 - "reply": the prompt asks for number words in the reply language. Only sentences written mostly in
   Latin script are converted here (num2words has no Hindi, Tamil...): the others go to the voice as
   written.
@@ -22,6 +23,8 @@ import re
 
 from loguru import logger
 from num2words import num2words
+
+from app.voice.number_units import english_units
 
 _DIGITS = "zero one two three four five six seven eight nine".split()
 _NUM = r"\d+(?:,\d+)*(?:\.\d+)?"
@@ -228,6 +231,8 @@ def _clock(m: re.Match) -> str:
 
 
 def _speak_numbers_english(text: str) -> str:
+    # The counting word after a number in English first ("2 இரவு" -> "2 nights"): it needs the digits.
+    text = english_units(text)
     # Money first, so a long amount like "2500000 rupees" isn't read out as a phone number.
     text = _MONEY_BEFORE.sub(_money_before, text)
     text = _MONEY_AFTER.sub(lambda m: _rupees(m[1]), text)

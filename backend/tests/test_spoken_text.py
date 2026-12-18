@@ -114,6 +114,56 @@ class EnglishNumbers(unittest.TestCase):
         self.assertEqual(self.say("வணக்கம், எப்படி உதவலாம்?"), "வணக்கம், எப்படி உதவலாம்?")
 
 
+class CountingWordInEnglish(unittest.TestCase):
+    """The word a number counts is said in English with it: "two nights", not "two" and then "இரவு"."""
+
+    def test_counting_words_in_each_language(self):
+        cases = {
+            "டீலக்ஸ் ரூம் 2 இரவு ₹9,000.": "டீலக்ஸ் ரூம் two nights nine thousand rupees.",
+            "5 பேர் தங்கலாம்.": "five people தங்கலாம்.",
+            "2 மணி நேரம் ஆகும்.": "two hours ஆகும்.",
+            "3 दिन पहले बुक करें।": "three days पहले बुक करें।",
+            "2 कमरे खाली हैं।": "two rooms खाली हैं।",
+            "ವಾರಂಟಿ 2 ವರ್ಷ ಇದೆ.": "ವಾರಂಟಿ two years ಇದೆ.",
+            "24 ঘণ্টা খোলা।": "twenty four hours খোলা।",
+            "3 മാസം": "three months",
+            "2 રાત": "two nights",
+            "2 ਹਫ਼ਤੇ": "two weeks",
+            "2 ଦିନ": "two days",
+        }
+        for text, spoken in cases.items():
+            self.assertEqual(speak_numbers(text), spoken, text)
+
+    def test_one_is_singular_and_endings_stay(self):
+        self.assertEqual(speak_numbers("1 இரவுக்கு ₹4,500 ஆகும்."), "one night-க்கு four thousand five hundred rupees ஆகும்.")
+        self.assertEqual(speak_numbers("2 రాత్రులకు ₹9,000."), "two nights-కు nine thousand rupees.")
+        self.assertEqual(speak_numbers("1.5 ঘণ্টা"), "one point five hours")
+
+    def test_clock_times_and_years_are_left_alone(self):
+        # "At 2 o'clock" and "the year 2024" aren't counts.
+        self.assertEqual(speak_numbers("2 மணிக்கு வாங்க."), "two மணிக்கு வாங்க.")
+        self.assertEqual(speak_numbers("2 గంటలకు రండి."), "two గంటలకు రండి.")
+        self.assertEqual(speak_numbers("2024 ஆண்டு மாடல்."), "two thousand and twenty four ஆண்டு மாடல்.")
+
+    def test_other_words_and_english_unchanged(self):
+        self.assertEqual(speak_numbers("2 nights stay costs ₹9,000."), "two nights stay costs nine thousand rupees.")
+        self.assertEqual(
+            speak_numbers("98765 43210 நம்பருக்கு கால் பண்ணுங்க."),
+            "nine eight seven six five, four three two one zero நம்பருக்கு கால் பண்ணுங்க.",
+        )
+        self.assertEqual(speak_numbers("₹4,500 ஒரு இரவுக்கு"), "four thousand five hundred rupees ஒரு இரவுக்கு")
+
+    def test_reply_language_mode_is_untouched(self):
+        self.assertEqual(speak_numbers("2 இரவு", "reply"), "2 இரவு")
+
+    def test_prompt_asks_for_the_word_in_english(self):
+        prompt = AgentConfig(language="ta-IN", voice="aravind_ta_ads").system_prompt()
+        self.assertIn("The word right after a number", prompt)
+        self.assertIn("'2 nights'", prompt)
+        reply = AgentConfig(language="ta-IN", voice="aravind_ta_ads", number_language="reply").system_prompt()
+        self.assertNotIn("The word right after a number", reply)
+
+
 class ReplyLanguageNumbers(unittest.TestCase):
     """number_language "reply": English sentences are converted, Indian-script ones left as written."""
 
