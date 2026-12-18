@@ -53,7 +53,7 @@ from app.core.errors import public_error
 from app.agents.tools import END_CALL_DESCRIPTION
 from app.providers import catalog, factory
 from app.providers.llm import translate_phrases
-from app.voice.language import LanguageTracker, Turn
+from app.voice.language import LanguageTracker, Turn, agent_reply_note
 from app.voice.language_follow import LanguageFollower, LanguageHints, Phrases, ReplyVoiceFollower
 from app.voice.voicemail import VoicemailDetector
 
@@ -234,15 +234,16 @@ async def run_agent_call(
     phrases = Phrases(
         base={k: getattr(cfg, k) for k in ("goodbye_message", "nudge_message", "repeat_message")},
         primary=cfg.language,
-        translate=lambda language, texts: translate_phrases(cfg.llm_provider, language, texts, agent_id=agent.id),
+        translate=lambda language, texts: translate_phrases(
+            cfg.llm_provider, language, texts, agent_id=agent.id, style=cfg.language_style
+        ),
     )
     # Follow the caller's language: the languages this call can switch to (each has a voice of the
     # agent's gender with its voice provider: Sarvam, Navana, Gnani or Plivo alike).
-    language_hints = language_follower = reply_follower = None
+    language_hints = language_follower = reply_follower = tracker = None
     plan = factory.language_plan(cfg) if cfg.auto_detect_language else None
     if plan and len(plan.languages) > 1:
-        tracker = LanguageTracker(cfg.language, plan.languages, follow=cfg.follow_caller)
-        llm.set_reply_note(tracker.reply_note)
+        tracker = LanguageTracker(cfg.language, plan.languages, follow=cfg.follow_caller, style=cfg.language_style)
         language_hints = LanguageHints()
 
         def on_language_switch(turn: Turn, line: str) -> None:
@@ -262,6 +263,8 @@ async def run_agent_call(
         metrics.reply_voice = lambda: (reply_follower.language, reply_follower.voice)
     elif plan:
         logger.info(f"[{call_id}] Following the caller's language, but only {cfg.language} has a fitting voice")
+    # Each request's note: the reply language, the word after a number in English, a fresh start.
+    llm.set_reply_note(lambda messages: agent_reply_note(cfg, tracker, messages))
 
     functions: list[FunctionSchema] = []
     end_refused_at = -1

@@ -56,17 +56,18 @@ class LanguagePlan:
 
 
 class ReplyLanguageNote:
-    """Mixed into an OpenAI-style LLM service: every request carries the tracker's note on the
-    caller's latest message (see app.voice.language.with_note)."""
+    """Mixed into an OpenAI-style LLM service: every request carries a note on the caller's latest
+    message (see app.voice.language.with_note and agent_reply_note). The note is made from the request's
+    messages, so it can see how the agent's last replies started."""
 
-    _reply_note: Callable[[], str | None] | None = None
+    _reply_note: Callable[[list], str | None] | None = None
 
-    def set_reply_note(self, note: Callable[[], str | None] | None) -> None:
+    def set_reply_note(self, note: Callable[[list], str | None] | None) -> None:
         self._reply_note = note
 
     def build_chat_completion_params(self, params_from_context):
         params = super().build_chat_completion_params(params_from_context)
-        note = self._reply_note() if self._reply_note else None
+        note = self._reply_note(params.get("messages") or []) if self._reply_note else None
         if note and params.get("messages"):
             params["messages"] = with_note(params["messages"], note)
         return params
@@ -158,9 +159,10 @@ class LanguageFollower(FrameProcessor):
 DECIDE_AFTER_LETTERS = 30
 # A reply shorter than this ("OK.", "Nuke PC.") never moves the voice: too little to tell.
 MIN_LETTERS_TO_SWITCH = 8
-# Indian letters at least this share of a reply make it that language: English words are common in
-# Indian-language replies ("आपका laptop"), Indian letters in English ones are not.
-_INDIC_SHARE = 0.25
+# This many Indian letters make a reply that language, however many English letters it has: replies in
+# everyday Indian languages mix in English words written in English letters ("Room available है, booking
+# confirm कर दूँ?" has more English letters than Hindi ones), while English replies have no Indian letters.
+_MIN_INDIC_LETTERS = 2
 _DEVANAGARI = ("hi-IN", "mr-IN")
 _SCRIPT_BLOCKS = ("hi-IN", "bn-IN", "pa-IN", "gu-IN", "or-IN", "ta-IN", "te-IN", "kn-IN", "ml-IN")
 
@@ -190,7 +192,7 @@ def script_language(text: str, languages: list[str], current: str) -> str | None
     if not total:
         return None
     indic = {code: n for code, n in counts.items() if code != ENGLISH}
-    if indic and sum(indic.values()) >= _INDIC_SHARE * total:
+    if sum(indic.values()) >= _MIN_INDIC_LETTERS:
         script = max(indic, key=indic.__getitem__)
     else:
         script = ENGLISH
@@ -291,6 +293,11 @@ class ReplyVoiceFollower(FrameProcessor):
         if _letters(text) < MIN_LETTERS_TO_SWITCH:
             return
         code = script_language(text, self._plan.languages, self.language)
+        expected = self._expected() if self._expected else None
+        if code == ENGLISH and expected and expected != ENGLISH:
+            # Only English letters so far: as likely the start of a reply in the caller's language that
+            # mixes in English words ("OK sir, deluxe room available இருக்கு") as an English reply.
+            code = expected
         voice = self._plan.voices.get(code) if code else None
         if not code or code == self.language or not voice:
             return

@@ -20,6 +20,7 @@ export type AgentConfig = {
   pace: number
   speaking_style: 'professional' | 'friendly' // professional: calm, no over-apologising, no exclamation marks
   number_language: 'english' | 'reply' // english: numbers spoken in English in every language, phone numbers digit by digit
+  language_style?: 'everyday' | 'pure' // everyday: spoken language with everyday English words mixed in (the default)
   temperature: number
   max_call_seconds: number
   idle_timeout_secs: number
@@ -882,10 +883,10 @@ export const api = {
   updatePhoneLine: (id: string, line: PhoneLineInput) => request<PhoneLine>(`/api/phone-lines/${id}`, { method: 'PUT', body: JSON.stringify(line) }),
   checkPhoneLine: (id: string) => request<PhoneLine>(`/api/phone-lines/${id}/check`, { method: 'POST' }),
   deletePhoneLine: (id: string) => request<{ warning: string }>(`/api/phone-lines/${id}`, { method: 'DELETE' }),
-  translate: (language: string, texts: Record<string, string>) =>
+  translate: (language: string, texts: Record<string, string>, style: AgentConfig['language_style'] = 'everyday') =>
     request<{ texts: Record<string, string> }>('/api/translate', {
       method: 'POST',
-      body: JSON.stringify({ language, texts }),
+      body: JSON.stringify({ language, texts, style }),
     }),
   usage: (days: number) => request<UsageReport>(`/api/usage?days=${days}&tz=${new Date().getTimezoneOffset()}`),
   addCredit: (provider: string, kind: CreditEntry['kind'], amount_inr: number, note: string) =>

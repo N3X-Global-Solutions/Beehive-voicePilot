@@ -81,7 +81,7 @@ def _number(value: str) -> str:
 def _rupees(amount: str) -> str:
     amount = amount.replace(",", "")
     rupees, _, paise = amount.partition(".")
-    spoken = f"{_words(rupees)} rupees"
+    spoken = f"{_words(rupees)} {'rupee' if rupees == '1' else 'rupees'}"
     paise = (paise + "0")[:2] if paise else ""
     if paise and int(paise):
         spoken += f" and {_words(str(int(paise)))} paise"
@@ -144,9 +144,9 @@ _AFTER = r"(?![A-Za-z\d:/_]|[.,]\d)"
 # The rupee written before the amount: ₹, Rs, INR, or the short form in an Indian script (ரூ. 500,
 # रु. 500). Those must start a word, or the end of गुरु would read as rupees.
 _RUPEE_SIGNS = r"₹|\bRs\.?|\bINR|(?<!\S)(?:ரூ|रु|रू|రూ|ರೂ|രൂ|રૂ|ਰੁ|ৰু|রু)\.?"
-# ₹14,000 / Rs. 500 / ₹25 lakh / ₹2.5 Cr / ₹14k / Rs 500/-
+# ₹14,000 / Rs. 500 / ₹25 lakh / ₹2.5 Cr / ₹14k / ₹5 thousand / Rs 500/-
 _MONEY_BEFORE = re.compile(
-    rf"(?:{_RUPEE_SIGNS})\s?({_NUM})(?:\s?(lakhs?|lacs?|crores?|cr\b\.?|k\b)|\s?/-)?(?![\d.,]\d)",
+    rf"(?:{_RUPEE_SIGNS})\s?({_NUM})(?:\s?(lakhs?|lacs?|crores?|cr\b\.?|k\b|thousand\b)|\s?/-)?(?![\d.,]\d)",
     re.IGNORECASE,
 )
 # 14000 rupees / 500 Rs
@@ -197,6 +197,8 @@ def _money_before(m: re.Match) -> str:
         return f"{_words(amount)} crore rupees"
     if unit == "k":
         return _rupees(str(round(float(amount.replace(",", "")) * 1000)))
+    if unit == "thousand":
+        return f"{_words(amount)} thousand rupees"
     if _INDIAN_LAKH_CRORE.match(m.string, m.end()):
         return _words(amount)
     return _rupees(amount)

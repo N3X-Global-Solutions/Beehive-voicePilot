@@ -73,14 +73,21 @@ def parse_json_reply(text: str) -> dict:
     return value
 
 
-def translation_messages(language: str, texts: dict[str, str]) -> list[dict]:
+def translation_messages(language: str, texts: dict[str, str], style: str = "pure") -> list[dict]:
     name, script = LANGUAGES[language], SCRIPTS[language]
+    everyday = (
+        f"Use everyday spoken {name}, the way people talk on the phone in Indian cities, not formal or written "
+        f"{name}: mix in the English words {name} speakers use every day, written in English letters, with the "
+        f"rest in {script}. "
+        if style == "everyday"
+        else ""
+    )
     return [
         {
             "role": "system",
             "content": (
                 f"You translate short phrases that a voice agent speaks on phone calls into {name} ({script}). "
-                f"Use natural, polite, spoken {name}, the way a friendly call-centre agent talks. "
+                f"Use natural, polite, spoken {name}, the way a friendly call-centre agent talks. {everyday}"
                 "Keep person names, brand names and numbers unchanged. "
                 "Reply with only a JSON object that has exactly the same keys as the input."
             ),
@@ -89,10 +96,12 @@ def translation_messages(language: str, texts: dict[str, str]) -> list[dict]:
     ]
 
 
-async def translate_phrases(provider: str, language: str, texts: dict[str, str], *, agent_id: str = "") -> dict[str, str]:
+async def translate_phrases(
+    provider: str, language: str, texts: dict[str, str], *, agent_id: str = "", style: str = "pure"
+) -> dict[str, str]:
     """An agent's fixed phrases (greeting, goodbye...) in another language, same keys. Its cost is
     recorded on the Usage page. Raises LLMError."""
-    data = await complete(provider, translation_messages(language, texts), temperature=0.2)
+    data = await complete(provider, translation_messages(language, texts, style), temperature=0.2)
     with Session(engine) as db:
         record_llm_charge(db, provider, data.get("usage") or {}, "translate", agent_id)
     translated = parse_json_reply(reply_text(data))

@@ -63,7 +63,7 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
     setTranslating({ busy: true, text: `Translating the greeting and messages to ${name}…` })
     try {
       const texts = Object.fromEntries(PHRASES.map((k) => [k, latest.current[k]]))
-      const res = await api.translate(language, texts)
+      const res = await api.translate(language, texts, latest.current.language_style)
       onChange({ ...latest.current, ...res.texts })
       setTranslating({ busy: false, text: `Translated to ${name}. Review the greeting and call messages, then save.` })
     } catch (e) {
@@ -312,6 +312,22 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
             <select value={value.speaking_style} onChange={(e) => set('speaking_style', e.target.value as AgentConfig['speaking_style'])}>
               <option value="professional">Professional</option>
               <option value="friendly">Friendly</option>
+            </select>
+          </Field>
+          <Field
+            label="Language style"
+            hint={
+              value.language_style === 'pure'
+                ? 'Speaks Indian languages with few English words, more formally. Suits callers who prefer pure Tamil, Hindi or Telugu.'
+                : 'Speaks Indian languages the way people talk on the phone, mixing in everyday English words like booking, confirm and details.'
+            }
+          >
+            <select
+              value={value.language_style ?? 'everyday'}
+              onChange={(e) => set('language_style', e.target.value as AgentConfig['language_style'])}
+            >
+              <option value="everyday">Everyday (mixes in English words)</option>
+              <option value="pure">Pure</option>
             </select>
           </Field>
           <Field
