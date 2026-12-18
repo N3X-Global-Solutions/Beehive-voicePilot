@@ -6,6 +6,21 @@ import type { AgentConfig, Catalog, Health, PartKind, Price, Provider, ProviderI
 /** Display names, for places that render without the catalog (call logs). */
 export const PROVIDER_NAME: Record<string, string> = { sarvam: 'Sarvam', navana: 'Navana', gnani: 'Gnani', plivo: 'Plivo' }
 
+/** Language names, for places that render without the catalog (call transcripts). */
+export const LANGUAGE_NAME: Record<string, string> = {
+  'en-IN': 'English',
+  'hi-IN': 'Hindi',
+  'ta-IN': 'Tamil',
+  'te-IN': 'Telugu',
+  'kn-IN': 'Kannada',
+  'ml-IN': 'Malayalam',
+  'mr-IN': 'Marathi',
+  'gu-IN': 'Gujarati',
+  'bn-IN': 'Bengali',
+  'pa-IN': 'Punjabi',
+  'or-IN': 'Odia',
+}
+
 export const PART_LABEL: Record<PartKind, string> = {
   stt: 'Speech recognition',
   llm: 'AI model',
@@ -61,31 +76,36 @@ export function defaultVoice(catalog: Catalog, tts: ProviderId, language: string
 // Sarvam personas say what they're for, not who they are: these suit a phone agent best.
 const AGENT_STYLES = ['conversational', 'conversation', 'customer', 'companion', 'assistant']
 
-function voiceGender(v: Voice) {
+export function voiceGender(v: Voice): 'female' | 'male' | null {
+  if (v.gender) return v.gender
   const style = v.style.toLowerCase()
   return style.includes('female') ? 'female' : /\bmale\b/.test(style) ? 'male' : null
 }
 
+/** Whether `v` may speak for `main` in another language: the same persona, or the same known gender. */
+export function sameSpeakerKind(main: Voice, v: Voice) {
+  if (v.name.toLowerCase() === main.name.toLowerCase()) return true
+  const gender = voiceGender(main)
+  return gender !== null && voiceGender(v) === gender
+}
+
 /**
  * The voice the agent speaks `language` with when it follows the caller there: its own voice if
- * that speaks the language, else the same speaker in that language, else one of the same gender,
- * else one in the same style, else one suited to calls. Mirrors the backend
+ * that speaks the language, else the same speaker in that language, else one of the same gender
+ * (the same style first, then one suited to calls). Undefined if there is none: a voice of the
+ * other gender is never picked, and the call doesn't switch to that language. Mirrors the backend
  * (app/providers/catalog.py, matching_voice), which picks the voice during the call.
  */
 export function matchingVoice(catalog: Catalog, tts: ProviderId, voiceId: string, language: string): Voice | undefined {
   const all = catalog.voices.filter((v) => v.provider === tts)
   const main = all.find((v) => v.id === voiceId)
   if (main && voiceFits(main, language)) return main
-  const own = all.filter((v) => v.language === language)
-  const pool = own.length ? own : all.filter((v) => voiceFits(v, language))
-  if (!main) return pool[0]
-  const gender = voiceGender(main)
-  const score = (v: Voice) => [
-    v.name.toLowerCase() === main.name.toLowerCase(),
-    gender !== null && voiceGender(v) === gender,
-    v.style === main.style,
-    AGENT_STYLES.some((s) => v.style.includes(s)),
-  ]
+  const fits = all.filter((v) => voiceFits(v, language))
+  if (!main) return fits.find((v) => v.language === language) ?? fits[0]
+  const allowed = fits.filter((v) => sameSpeakerKind(main, v))
+  const own = allowed.filter((v) => v.language === language)
+  const pool = own.length ? own : allowed
+  const score = (v: Voice) => [v.name.toLowerCase() === main.name.toLowerCase(), v.style === main.style, AGENT_STYLES.some((s) => v.style.includes(s))]
   // The first of equals wins, as in the backend: catalogue order breaks ties.
   const better = (a: Voice, b: Voice) => {
     const [sa, sb] = [score(a), score(b)]
@@ -99,7 +119,8 @@ export function matchingVoice(catalog: Catalog, tts: ProviderId, voiceId: string
 export function voiceForLanguage(catalog: Catalog, config: AgentConfig, language: string): Voice | undefined {
   const voices = catalog.voices.filter((v) => v.provider === config.tts_provider)
   if (language === config.language) return voices.find((v) => v.id === config.voice)
-  const chosen = voices.find((v) => v.id === config.language_voices?.[language] && voiceFits(v, language))
+  const main = voices.find((v) => v.id === config.voice)
+  const chosen = voices.find((v) => v.id === config.language_voices?.[language] && voiceFits(v, language) && (!main || sameSpeakerKind(main, v)))
   return chosen ?? matchingVoice(catalog, config.tts_provider, config.voice, language)
 }
 

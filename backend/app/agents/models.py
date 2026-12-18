@@ -31,6 +31,9 @@ class AgentConfig(BaseModel):
     # app.voice.language). The voice switches with it: language_voices picks the voice for a language
     # the agent's own voice can't speak; unset languages get the closest match (catalog.matching_voice).
     auto_detect_language: bool = False
+    # While following: also switch when the caller speaks another language. Off, the agent switches only
+    # when the caller asks for a language (or says they can't follow the current one).
+    follow_caller: bool = True
     language_voices: dict[str, str] = Field(default_factory=dict)
     voice: str = "simran_enhi_customer"  # an id from the TTS provider's voice list
     pace: float = Field(default=1.0, ge=0.5, le=2.0)
@@ -120,8 +123,9 @@ class AgentConfig(BaseModel):
             raise ValueError(f"Unknown voice {self.voice!r} for {catalog.providers()[self.tts_provider]['name']}")
         if not catalog.voice_fits(voice, self.language):
             raise ValueError(f"The voice {voice['name']} doesn't speak {LANGUAGES[self.language]}")
-        # Voices picked for other languages: ones that no longer fit (the voice provider changed, or
-        # the language isn't available with these providers) are dropped rather than refused.
+        # Voices picked for other languages: ones that no longer fit (the voice provider changed, the
+        # language isn't available with these providers, or the voice is of the other gender) are
+        # dropped rather than refused.
         available = set(self.follow_languages())
         self.language_voices = {
             lang: voice_id
@@ -130,6 +134,7 @@ class AgentConfig(BaseModel):
             and lang != self.language
             and (v := catalog.find_voice(self.tts_provider, voice_id)) is not None
             and catalog.voice_fits(v, lang)
+            and catalog.same_speaker_kind(voice, v)
         }
         return self
 
@@ -139,34 +144,59 @@ class AgentConfig(BaseModel):
         others = [c for c in catalog.call_languages(self.stt_provider, self.tts_provider) if c != self.language]
         return [self.language, *others]
 
-    def voice_for(self, language: str) -> str:
-        """The voice the agent speaks `language` with."""
+    def voice_for(self, language: str) -> str | None:
+        """The voice the agent speaks `language` with: the one picked for it, else the closest match of
+        the same gender (catalog.matching_voice). None if the provider has no such voice."""
         if language == self.language:
             return self.voice
-        return (
-            self.language_voices.get(language)
-            or catalog.matching_voice(self.tts_provider, self.voice, language)
-            or self.voice
-        )
+        return self.language_voices.get(language) or catalog.matching_voice(self.tts_provider, self.voice, language)
+
+    def spoken_languages(self) -> list[str]:
+        """The languages a call can switch to: those both speech providers support that have a voice of
+        the agent's gender. Its own language first. Just its own language unless it follows the caller."""
+        if not self.auto_detect_language:
+            return [self.language]
+        return [code for code in self.follow_languages() if self.voice_for(code)]
 
     def language_rule(self) -> str:
         name = LANGUAGES[self.language]
-        if self.auto_detect_language:
+        spoken = self.spoken_languages()
+        if self.auto_detect_language and len(spoken) > 1:
             # The same every turn, so the prompt cache holds: the turn's language comes in a note
             # on the caller's latest message (app.voice.language.LanguageTracker.reply_note).
+            scripts = ", ".join(
+                "English in Latin letters" if c == "en-IN" else f"{LANGUAGES[c]} in {SCRIPTS[c]}" for c in spoken
+            )
+            following = (
+                "When the caller's last message is full sentences in another of your languages, switch to it "
+                "and keep it; this includes switching back to English. A few borrowed words don't count."
+                if self.follow_caller
+                else "Otherwise keep the language you are using now."
+            )
             return (
-                f"You can speak {join_names(self.follow_languages())}. Start in {name}. Callers may switch "
-                "language or ask you to. Every caller message ends with a system note in square brackets that "
-                "says which language to reply in: always reply in exactly that language and its script "
-                "(English in the Latin alphabet), even when earlier replies or these instructions are in "
-                "another language. The note is not from the caller: never mention, repeat or answer it."
+                f"You can speak {join_names(spoken)}. Start in {name}. Reply only in {join_names(spoken, 'or')}, "
+                f"each in its own script ({scripts}); keep names and brand names as they are. An Indian "
+                "language written in English letters (like Hinglish or Tanglish) counts as that language, not "
+                "English: never write one that way. English replies are plain English. Each reply is in one "
+                "language only; never switch halfway. Every caller message ends with a system note in square "
+                "brackets that says which language to reply in: always follow it, even when earlier replies or "
+                "these instructions are in another language. The note is not from the caller: never mention, "
+                "repeat or answer it. When the caller asks for one of your languages, switch to it at once and "
+                f"keep it. Never tell the caller you can speak only one language. {following} If the caller "
+                "speaks a language that isn't one of yours, keep your current language and say briefly which "
+                "languages you can speak."
             )
         if self.language == "en-IN":
-            return "Always reply in English."
+            return (
+                "Always reply in plain English, never in Hinglish or another language. If the caller asks you "
+                "to speak another language, say briefly that on this call you can only speak English."
+            )
         return (
-            f"Always reply in {name}, written in {SCRIPTS[self.language]}, even if the caller speaks "
-            "English or these instructions are in English. Keep names and brand names as they are, "
-            f"and use common English words the way {name} speakers naturally do."
+            f"Always reply in {name}, written in {SCRIPTS[self.language]}, never in English letters and never in "
+            "another language, even if the caller speaks English or another language or these instructions "
+            "are in English. Keep names and brand names as they are, and use common English words the way "
+            f"{name} speakers naturally do. If the caller asks you to speak another language, say briefly, in "
+            f"{name}, that on this call you can only speak {name}."
         )
 
     def tone_rule(self) -> str:

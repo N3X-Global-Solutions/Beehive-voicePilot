@@ -38,6 +38,7 @@ from pipecat.observers.base_observer import BaseObserver, FramePushed
 
 from app.core import config
 from app.providers.catalog import CallPricing, call_pricing
+from app.voice.language import Turn, normalise_code
 
 ServerMessageSender = Callable[[dict], Awaitable[None]]
 
@@ -83,6 +84,11 @@ class CallMetricsObserver(BaseObserver):
         # Transcript
         self.transcript: list[dict] = []
         self._bot_text: list[str] = []
+        # Following the caller's language: the voice's language and voice id now (set by the call),
+        # noted on each agent line; notes about a reply, added after its line.
+        self.reply_voice: Callable[[], tuple[str, str | None]] | None = None
+        self._bot_voice: tuple[str, str | None] | None = None
+        self._notes: list[str] = []
         self.end_reason: str | None = None  # saved as the last transcript line
 
         # Latency
@@ -184,13 +190,18 @@ class CallMetricsObserver(BaseObserver):
                 self._pending = {"user_stopped_at": now, "ttfb": {}}
         elif isinstance(frame, TranscriptionFrame):
             self._flush_bot_text()
-            self.transcript.append({"role": "user", "text": frame.text, "at": now})
+            line = {"role": "user", "text": frame.text, "at": now}
+            if frame.language and (heard := normalise_code(str(frame.language))):
+                line["stt_language"] = heard  # what speech recognition labelled it, kept for debugging
+            self.transcript.append(line)
             if self._pending is not None:
                 self._pending.setdefault("transcript_ms", (now - self._pending["user_stopped_at"]) * 1000)
         elif isinstance(frame, LLMTextFrame):
             if self._pending is not None:
                 self._pending.setdefault("llm_first_text_ms", (now - self._pending["user_stopped_at"]) * 1000)
         elif isinstance(frame, TTSTextFrame):
+            if not self._bot_text and self.reply_voice:
+                self._bot_voice = self.reply_voice()
             self._bot_text.append(frame.text)
         elif isinstance(frame, TTSAudioRawFrame):
             if self._pending is not None:
@@ -251,8 +262,30 @@ class CallMetricsObserver(BaseObserver):
         if self._bot_text:
             text = " ".join(t.strip() for t in self._bot_text if t.strip())
             if text:
-                self.transcript.append({"role": "agent", "text": text, "at": time.time()})
+                line = {"role": "agent", "text": text, "at": time.time()}
+                if self._bot_voice:
+                    line["language"], line["voice"] = self._bot_voice
+                self.transcript.append(line)
             self._bot_text = []
+            self._bot_voice = None
+        for note in self._notes:
+            self.transcript.append({"role": "event", "text": note, "at": time.time()})
+        self._notes = []
+
+    def label_caller_turn(self, turn: Turn) -> None:
+        """Following the caller's language: what one caller turn was heard as and what it decided,
+        on its lines (the lines since the agent last spoke)."""
+        for line in reversed(self.transcript):
+            if line["role"] != "user" or "language" in line:
+                break
+            line["language"] = turn.language
+            if turn.heard:
+                line["heard"] = turn.heard
+            line["reason"] = turn.why or turn.reason
+
+    def add_note(self, text: str) -> None:
+        """A note about the reply being spoken now, added after its line."""
+        self._notes.append(text)
 
     def add_event(self, text: str) -> None:
         """A note in the transcript (not speech), e.g. why the call ended."""

@@ -61,7 +61,8 @@ async def chat(agent_id: str, body: ChatIn, who: Principal = Depends(principal),
     first_new = len(messages)  # what this turn adds is returned, so the next turn keeps tool results
     # Following the caller's language works as on a call: the caller's turns so far decide the
     # language, and the request carries the note (the returned messages don't).
-    tracker = LanguageTracker(cfg.language, cfg.follow_languages()) if cfg.auto_detect_language else None
+    spoken = cfg.spoken_languages()
+    tracker = LanguageTracker(cfg.language, spoken, follow=cfg.follow_caller) if len(spoken) > 1 else None
     if tracker:
         for m in history:
             if m["role"] == "user" and m["content"].strip():
