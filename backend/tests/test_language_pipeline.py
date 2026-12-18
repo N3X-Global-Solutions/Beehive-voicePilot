@@ -29,7 +29,7 @@ from app.providers import catalog, factory, navana
 from app.providers.gnani import GnaniTTSService
 from app.providers.navana import NavanaSTTService, NavanaTTSService
 from app.providers.plivo import PlivoTTSService
-from app.voice.language import LanguageTracker
+from app.voice.language import LanguageTracker, agent_reply_note
 from app.voice.language_follow import LanguageFollower, Phrases, ReplyVoiceFollower, script_language
 
 NAVANA_AGENT = AgentConfig(language="ta-IN", voice="kayal", stt_provider="navana", tts_provider="navana", llm_provider="sarvam", auto_detect_language=True)
@@ -294,12 +294,25 @@ class LLMNote(unittest.TestCase):
         self.assertIsInstance(llm, SarvamLLMService)
         tracker = LanguageTracker("ta-IN", SARVAM_AGENT.spoken_languages())
         tracker.observe("Talk in English please")
-        llm.set_reply_note(tracker.reply_note)
+        llm.set_reply_note(lambda messages: agent_reply_note(SARVAM_AGENT, tracker, messages))
         messages = [{"role": "system", "content": "prompt"}, {"role": "user", "content": "Talk in English please"}]
         params = llm.build_chat_completion_params({"messages": messages})
         self.assertTrue(params["messages"][-1]["content"].endswith("Reply in English, using only the Latin alphabet.]"))
         self.assertEqual(messages[-1]["content"], "Talk in English please")
         self.assertEqual(params["messages"][0], messages[0])  # the prompt's start stays the same: cache-friendly
+
+    def test_the_note_sees_how_the_last_replies_started(self):
+        llm = factory.make_llm(SARVAM_AGENT)
+        tracker = LanguageTracker("ta-IN", SARVAM_AGENT.spoken_languages(), style="everyday")
+        llm.set_reply_note(lambda messages: agent_reply_note(SARVAM_AGENT, tracker, messages))
+        messages = [
+            {"role": "system", "content": "prompt"},
+            {"role": "assistant", "content": "சரிங்க, 2 adults. எந்த தேதி?"},
+            {"role": "user", "content": "25th"},
+        ]
+        note = llm.build_chat_completion_params({"messages": messages})["messages"][-1]["content"]
+        self.assertIn("Reply in everyday spoken Tamil", note)
+        self.assertIn("Don't start with 'சரிங்க' again", note)
 
     def test_no_note_when_not_following(self):
         llm = factory.make_llm(SARVAM_AGENT.model_copy(update={"auto_detect_language": False}))

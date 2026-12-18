@@ -593,11 +593,32 @@ def join_names(codes: list[str], conjunction: str = "and") -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} {conjunction} {names[-1]}"
 
 
-def how_to_write(code: str) -> str:
+# Everyday spoken language (AgentConfig.language_style "everyday"): the language's own words in its own
+# script, with the English words its speakers use every day in English letters, as people talk on the phone.
+EVERYDAY_EXAMPLES = {
+    "hi-IN": "आपकी booking confirm हो गई है। और कोई details चाहिए?",
+    "mr-IN": "तुमची booking confirm झाली आहे. अजून काही details हवेत का?",
+    "ta-IN": "உங்க booking confirm ஆயிடுச்சு. வேற ஏதாவது details வேணுமா?",
+    "te-IN": "మీ booking confirm అయింది. ఇంకా ఏమైనా details కావాలా?",
+    "kn-IN": "ನಿಮ್ಮ booking confirm ಆಗಿದೆ. ಇನ್ನೇನಾದ್ರೂ details ಬೇಕಾ?",
+    "ml-IN": "നിങ്ങളുടെ booking confirm ആയി. വേറെ എന്തെങ്കിലും details വേണോ?",
+    "bn-IN": "আপনার booking confirm হয়ে গেছে। আর কোনো details লাগবে?",
+    "gu-IN": "તમારું booking confirm થઈ ગયું છે. બીજી કોઈ details જોઈએ છે?",
+    "pa-IN": "ਤੁਹਾਡੀ booking confirm ਹੋ ਗਈ ਹੈ। ਹੋਰ ਕੋਈ details ਚਾਹੀਦੀਆਂ ਹਨ?",
+    "or-IN": "ଆପଣଙ୍କ booking confirm ହୋଇଗଲା। ଆଉ କିଛି details ଦରକାର କି?",
+}
+
+
+def how_to_write(code: str, style: str = "pure") -> str:
     """How a reply in this language must be written, so the voice reads it right."""
     if code == ENGLISH:
         return "in English, using only the Latin alphabet"
     name = language_name(code)
+    if style == "everyday":
+        return (
+            f"in everyday spoken {name}: {name} words in {SCRIPTS[code]}, with the English words {name} speakers "
+            "use every day in English letters"
+        )
     return f"in {name}, written in {SCRIPTS[code]}; common English words are fine the way {name} speakers use them"
 
 
@@ -632,10 +653,11 @@ class LanguageTracker:
     follow: switch when the caller speaks another language. Off, the language changes only when the
     caller asks for one or can't follow the current one."""
 
-    def __init__(self, primary: str, available: list[str], *, follow: bool = True):
+    def __init__(self, primary: str, available: list[str], *, follow: bool = True, style: str = "pure"):
         self.primary = primary
         self.available = list(dict.fromkeys([primary, *available]))
         self.follow = follow
+        self.style = style  # AgentConfig.language_style: how a reply in an Indian language is written
         self.current = primary
         self.locked = False  # the caller asked for the current language
         self.last = Turn(primary, False, "start")
@@ -705,8 +727,9 @@ class LanguageTracker:
         )
         return self.last
 
-    def reply_note(self) -> str:
-        """The note added to the caller's latest message on each request to the AI model."""
+    def reply_note(self, also: list[str] | None = None) -> str:
+        """The note added to the caller's latest message on each request to the AI model; `also` is
+        added at its end (see agent_reply_note)."""
         turn, name = self.last, language_name(self.current)
         parts: list[str] = []
         if turn.unavailable:
@@ -721,8 +744,8 @@ class LanguageTracker:
             parts.append(f"The caller can't follow {language_name(turn.left or '')}: continue in {name}, with a brief acknowledgement at most and no apology.")
         elif turn.reason == "spoke" and turn.switched:
             parts.append(f"The caller is now speaking {name}.")
-        parts.append(f"Reply {how_to_write(self.current)}.")
-        return "[System note, not said by the caller: " + " ".join(parts) + "]"
+        parts.append(f"Reply {how_to_write(self.current, self.style)}.")
+        return system_note([*parts, *(also or [])])
 
     def describe(self, turn: Turn) -> str:
         """A line for the call's transcript when the language changes."""
@@ -732,6 +755,58 @@ class LanguageTracker:
         if turn.reason == "complained":
             return f"Language switched to {name}: the caller couldn't follow {language_name(turn.left or '')}."
         return f"Language switched to {name}: the caller is speaking it."
+
+
+def system_note(parts: list[str]) -> str:
+    """The note on the caller's latest message, worded so the AI model never takes it for the caller's."""
+    return "[System note, not said by the caller: " + " ".join(parts) + "]"
+
+
+# The opening of a reply, up to its first comma or sentence end ("சரிங்க, ...", "ठीक है, ...", "Sure. ...").
+_OPENING = re.compile(r"\s*([^,.!?।\n]+)[,.!?।]\s*\S")
+
+
+def opening(reply: str) -> str | None:
+    """The short acknowledgement a reply starts with, if any: at most three words before the first comma
+    or sentence end, with more of the reply after them ("2 adults." and "எந்த தேதி?" aren't openings)."""
+    m = _OPENING.match(reply)
+    if not m:
+        return None
+    head = m[1].strip()
+    if not head or len(head.split()) > 3 or any(c.isdigit() for c in head):
+        return None
+    return head
+
+
+def _text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(p.get("text", "") for p in content if isinstance(p, dict))
+    return ""
+
+
+def variety_note(messages: list, last: int = 3) -> str | None:
+    """A reminder not to start with the acknowledgements the agent's last replies started with: the AI
+    model copies its own earlier replies, so "சரிங்க" on one turn tends to come back on every turn."""
+    replies = [_text(m.get("content")) for m in messages if isinstance(m, dict) and m.get("role") == "assistant"]
+    replies = [r for r in replies if r.strip()][-last:]
+    openings = list(dict.fromkeys(o for r in replies if (o := opening(r))))
+    if not openings:
+        return None
+    quoted = " or ".join(f"'{o}'" for o in openings)
+    return f"Don't start with {quoted} again: start differently, or with the answer itself."
+
+
+def agent_reply_note(cfg, tracker: "LanguageTracker | None", messages: list) -> str | None:
+    """The note on the caller's latest message for this agent (an AgentConfig): the language to reply
+    in when the call follows the caller's, the word after a number in English, and not starting the way
+    the last replies did."""
+    language = tracker.current if tracker else cfg.language
+    also = [n for n in (cfg.number_note(language), variety_note(messages)) if n]
+    if tracker:
+        return tracker.reply_note(also=also)
+    return system_note(also) if also else None
 
 
 def with_note(messages: list, note: str | None) -> list:

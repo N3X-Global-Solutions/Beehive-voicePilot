@@ -2,18 +2,23 @@
 "இரவு" in Tamil.
 
 With numbers spoken in English (AgentConfig.number_language "english"), the system prompt asks the AI
-model to write the word that a number counts in English too ("2 nights", "3 rooms"). This is the safety
-net for when it doesn't: common counting words (night, day, week, month, year, hour, minute, people,
-room, times) written in an Indian language right after a number become English before the voice reads
+model to write the word that a number counts in English too ("2 nights", "2 adults"). This is the safety
+net for when it doesn't, typically when it repeats the caller's own words ("2 பெரியவங்க"): common
+counting words written in an Indian language right after a number become English before the voice reads
 them. A case ending is kept after a hyphen, the way English words are written in these languages
 ("1 இரவுக்கு" -> "1 night-க்கு").
 
 Only exact forms listed here change, so an unknown word is left as written. Words that also mean a
 clock time are left out ("2 மணிக்கு" and "2 గంటలకు" are "at 2 o'clock"), and so is a calendar year
-("2024 ஆண்டு").
+("2024 ஆண்டு"). A word that is also an adjective ("बड़े": adults, or big) changes only when no other
+word follows it, or "and" does ("2 बड़े और 1 बच्चा"), never in "2 बड़े कमरे" (2 big rooms).
+
+Amounts: "2 லட்சம் ரூபாய்" -> "2 lakh rupees", and after a rupee sign the rupee word goes, so the voice
+doesn't say it twice ("₹500 ரூபாய்க்கு" -> "₹500-க்கு").
 """
 
 import re
+import unicodedata
 
 # English: singular, plural.
 _ENGLISH = {
@@ -27,14 +32,27 @@ _ENGLISH = {
     "person": ("person", "people"),
     "room": ("room", "rooms"),
     "time": ("time", "times"),
+    "adult": ("adult", "adults"),
+    "child": ("child", "children"),
+    "guest": ("guest", "guests"),
+    "member": ("member", "members"),
+    "bed": ("bed", "beds"),
+    "bedroom": ("bedroom", "bedrooms"),
+    "rupee": ("rupee", "rupees"),
+    "thousand": ("thousand", "thousand"),
+    "lakh": ("lakh", "lakh"),
+    "crore": ("crore", "crore"),
+    "percent": ("percent", "percent"),
+    "kilometre": ("kilometre", "kilometres"),
 }
 
 # Forms in each script, after a number. "form=ending" keeps the case ending after a hyphen; "_" joins a
-# two-word form ("மணி_நேரம்", hours).
+# two-word form ("மணி_நேரம்", hours); "!form" is also an adjective, so it changes only when no other word
+# follows (see the module docstring).
 _FORMS = {
     "night": """
         रात रातें रातों रात्रि रात्री रात्र रात्रीं रात्रींसाठी=साठी नाइट नाइट्स
-        இரவு இரவுகள் இரவுக்கு=க்கு இரவுகளுக்கு=க்கு நைட் நைட்டு நைட்டுக்கு=க்கு நைட்ஸ்
+        இரவு இரவுகள் இரவுக்கு=க்கு இரவுகளுக்கு=க்கு நைட் நைட்டு நைட்டுக்கு=க்கு நைட்ஸ் ராத்திரி ராத்திரிக்கு=க்கு
         రాత్రి రాత్రులు రాత్రికి=కి రాత్రులకు=కు నైట్ నైట్స్ నైట్లు
         ರಾತ್ರಿ ರಾತ್ರಿಗಳು ರಾತ್ರಿಗೆ=ಗೆ ರಾತ್ರಿಗಳಿಗೆ=ಗೆ ನೈಟ್
         രാത്രി രാത്രികൾ രാത്രിക്ക്=ക്ക് നൈറ്റ്
@@ -110,8 +128,8 @@ _FORMS = {
         ମିନିଟ ମିନିଟ୍ ମିନିଟରେ=ରେ
     """,
     "person": """
-        लोग लोगों व्यक्ति व्यक्तियों लोक व्यक्ती जण
-        பேர் பேருக்கு=க்கு நபர் நபர்கள் நபருக்கு=க்கு நபர்களுக்கு=க்கு
+        लोग लोगों व्यक्ति व्यक्तियों लोक व्यक्ती जण जने
+        பேர் பேரு பேருக்கு=க்கு நபர் நபர்கள் நபருக்கு=க்கு நபர்களுக்கு=க்கு ஆட்கள் ஆளுங்க
         మంది మందికి=కి వ్యక్తులు
         ಜನ ಜನರು ಜನರಿಗೆ=ಗೆ ಜನಕ್ಕೆ=ಕ್ಕೆ
         പേർ ആളുകൾ പേർക്ക്=ക്ക്
@@ -142,37 +160,196 @@ _FORMS = {
         ਵਾਰ ਵਾਰੀ
         ଥର
     """,
+    "adult": """
+        वयस्क वयस्कों बालिग बालिगों एडल्ट एडल्ट्स बड़ों बड़े_लोग !बड़े प्रौढ प्रौढांसाठी=साठी मोठी_माणसं मोठी_माणसे !मोठे
+        பெரியவர் பெரியவர்கள் பெரியவங்க பெரியவங்களுக்கு=க்கு பெரியவர்களுக்கு=க்கு பெரியோர் அடல்ட் அடல்ட்ஸ்
+        పెద్దలు పెద్దవాళ్ళు పెద్దవాళ్లు పెద్దవారు పెద్దలకు=కు పెద్దవాళ్ళకి=కి పెద్దవాళ్లకి=కి అడల్ట్ అడల్ట్స్
+        ವಯಸ್ಕರು ದೊಡ್ಡವರು ವಯಸ್ಕರಿಗೆ=ಗೆ ದೊಡ್ಡವರಿಗೆ=ಗೆ ಅಡಲ್ಟ್ಸ್
+        മുതിർന്നവർ മുതിർന്നവർക്ക്=ക്ക് വലിയവർ
+        প্রাপ্তবয়স্ক
+        પુખ્ત પુખ્તો પુખ્ત_વયના !મોટા
+        ਬਾਲਗ ਬਾਲਗਾਂ ਵੱਡਿਆਂ !ਵੱਡੇ
+        ବୟସ୍କ
+    """,
+    "child": """
+        बच्चे बच्चा बच्चों बच्ची किड्स !छोटे मुले मुलं मुलांसाठी=साठी लहान_मुले लहान_मुलं
+        குழந்தை குழந்தைகள் குழந்தைங்க குழந்தைக்கு=க்கு குழந்தைகளுக்கு=க்கு குழந்தைங்களுக்கு=க்கு பிள்ளைகள் பிள்ளைங்க
+        புள்ளைங்க சின்னவங்க கிட்ஸ்
+        పిల్లలు పిల్ల పిల్లాడు పిల్లలకు=కు పిల్లలకి=కి చిన్నపిల్లలు కిడ్స్
+        ಮಕ್ಕಳು ಮಗು ಮಕ್ಕಳಿಗೆ=ಗೆ ಮಗುವಿಗೆ=ಗೆ ಕಿಡ್ಸ್
+        കുട്ടികൾ കുട്ടി കുട്ടികൾക്ക്=ക്ക് കുട്ടിക്ക്=ക്ക്
+        বাচ্চা বাচ্চারা শিশু ছেলেমেয়ে
+        બાળકો બાળક છોકરાં
+        ਬੱਚੇ ਬੱਚਾ ਬੱਚਿਆਂ !ਛੋਟੇ
+        ପିଲା ପିଲାମାନେ ଶିଶୁ
+    """,
+    "guest": """
+        मेहमान मेहमानों अतिथि अतिथियों गेस्ट गेस्ट्स पाहुणे पाहुण्यांसाठी=साठी
+        விருந்தினர் விருந்தினர்கள் விருந்தினர்களுக்கு=க்கு விருந்தாளிகள் விருந்தாளிங்க கெஸ்ட் கெஸ்ட்ஸ்
+        అతిథులు అతిథి అతిథులకు=కు గెస్ట్ గెస్ట్స్ గెస్టులు
+        ಅತಿಥಿಗಳು ಅತಿಥಿ ಅತಿಥಿಗಳಿಗೆ=ಗೆ ಗೆಸ್ಟ್ ಗೆಸ್ಟ್ಸ್
+        അതിഥികൾ അതിഥി ഗസ്റ്റ് ഗസ്റ്റുകൾ
+        অতিথি গেস্ট
+        મહેમાન મહેમાનો ગેસ્ટ
+        ਮਹਿਮਾਨ ਮਹਿਮਾਨਾਂ
+        ଅତିଥି
+    """,
+    "member": """
+        सदस्य सदस्यों मेंबर मेंबर्स मेम्बर मेम्बर्स
+        உறுப்பினர் உறுப்பினர்கள் மெம்பர் மெம்பர்ஸ்
+        సభ్యులు సభ్యుడు మెంబర్ మెంబర్స్ మెంబర్లు
+        ಸದಸ್ಯರು ಸದಸ್ಯ ಮೆಂಬರ್
+        അംഗങ്ങൾ അംഗം മെമ്പർ മെമ്പർമാർ
+        সদস্য মেম্বার
+        સભ્યો સભ્ય મેમ્બર
+        ਮੈਂਬਰ ਮੈਂਬਰਾਂ
+        ସଦସ୍ୟ
+    """,
+    "bed": """
+        बेड बेड्स बिस्तर
+        பெட் பெட்ஸ் படுக்கை படுக்கைகள்
+        బెడ్ బెడ్స్ బెడ్లు పడకలు మంచాలు
+        ಬೆಡ್ ಬೆಡ್ಸ್ ಹಾಸಿಗೆ ಹಾಸಿಗೆಗಳು
+        ബെഡ് ബെഡുകൾ കിടക്ക കിടക്കകൾ
+        বেড বিছানা
+        બેડ પલંગ
+        ਬੈੱਡ ਬੈਡ
+        ବେଡ୍ ବେଡ
+    """,
+    "bedroom": """
+        बेडरूम बेड_रूम
+        பெட்ரூம் பெட்_ரூம் படுக்கையறை படுக்கையறைகள்
+        బెడ్రూమ్ బెడ్_రూమ్ బెడ్రూములు
+        ಬೆಡ್ರೂಮ್ ಬೆಡ್_ರೂಮ್
+        ബെഡ്റൂം ബെഡ്_റൂം കിടപ്പുമുറി കിടപ്പുമുറികൾ
+        বেডরুম শোবার_ঘর
+        બેડરૂમ બેડ_રૂમ
+        ਬੈੱਡਰੂਮ
+        ବେଡରୁମ
+    """,
+    "rupee": """
+        रुपये रुपए रुपया रुपयों रूपये रूपए
+        ரூபாய் ரூபாய்க்கு=க்கு ரூபாயில்=ல ரூபா ரூவா
+        రూపాయలు రూపాయి రూపాయిలు రూపాయలకు=కు రూపాయల
+        ರೂಪಾಯಿ ರೂಪಾಯಿಗಳು ರೂಪಾಯಿಗೆ=ಗೆ
+        രൂപ രൂപയ്ക്ക്=ക്ക്
+        টাকা টাকার=র রুপি
+        રૂપિયા રૂપિયો
+        ਰੁਪਏ ਰੁਪਈਏ ਰੁਪਿਆ
+        ଟଙ୍କା ଟଙ୍କାର=ର
+    """,
+    "thousand": """
+        हज़ार हजार
+        ஆயிரம் ஆயிரத்து
+        వేలు వెయ్యి వేల
+        ಸಾವಿರ
+        ആയിരം
+        হাজার
+        હજાર
+        ਹਜ਼ਾਰ ਹਜਾਰ
+        ହଜାର
+    """,
+    "lakh": """
+        लाख
+        லட்சம் லட்ச லட்சத்துக்கு=க்கு லட்சத்தில்=ல
+        లక్ష లక్షలు లక్షల
+        ಲಕ್ಷ
+        ലക്ഷം
+        লাখ লক্ষ
+        લાખ
+        ਲੱਖ
+        ଲକ୍ଷ
+    """,
+    "crore": """
+        करोड़ करोड कोटी
+        கோடி
+        కోటి కోట్లు కోట్ల
+        ಕೋಟಿ
+        കോടി
+        কোটি
+        કરોડ
+        ਕਰੋੜ
+        କୋଟି
+    """,
+    "percent": """
+        प्रतिशत फीसदी फ़ीसदी टक्के टक्का पर्सेंट परसेंट
+        சதவீதம் சதவிகிதம் சதவீத பர்சென்ட் பெர்சென்ட்
+        శాతం పర్సెంట్
+        ಶೇಕಡಾ ಶೇಕಡ ಪರ್ಸೆಂಟ್
+        ശതമാനം
+        শতাংশ পার্সেন্ট
+        ટકા
+        ਪ੍ਰਤੀਸ਼ਤ ਫ਼ੀਸਦੀ ਫੀਸਦੀ
+        ପ୍ରତିଶତ
+    """,
+    "kilometre": """
+        किलोमीटर
+        கிலோமீட்டர் கிலோமீட்டர்கள் கிலோமீட்டருக்கு=க்கு
+        కిలోమీటర్లు కిలోమీటర్ కిలోమీటర్ల
+        ಕಿಲೋಮೀಟರ್
+        കിലോമീറ്റർ
+        কিলোমিটার
+        કિલોમીટર
+        ਕਿਲੋਮੀਟਰ
+        କିଲୋମିଟର
+    """,
 }
 
 
-def _table() -> dict[str, tuple[str, str]]:
-    table: dict[str, tuple[str, str]] = {}
+def _nfc(text: str) -> str:
+    # "करोड़" and "हज़ार" are written with the nukta as one letter or as two: compare them one way.
+    return unicodedata.normalize("NFC", text)
+
+
+def _table() -> dict[str, tuple[str, str, bool]]:
+    """form -> (unit, case ending, whether it is also an adjective)."""
+    table: dict[str, tuple[str, str, bool]] = {}
     for unit, forms in _FORMS.items():
         for form in forms.split():
             word, _, ending = form.partition("=")
-            table[word.replace("_", " ")] = (unit, ending)
+            table[_nfc(word.lstrip("!").replace("_", " "))] = (unit, ending, word.startswith("!"))
     return table
 
 
 _TABLE = _table()
-_INDIC_WORD = r"[\u0900-\u0DFF\u200c\u200d]+"
+# Letters of the Indian scripts, without the danda (। and ॥, the full stop of Hindi and Bengali).
+_INDIC_WORD = r"[\u0900-\u0963\u0966-\u0DFF\u200c\u200d]+"
 # A number, then one or two words in Indian letters (two for "மணி நேரம்").
 _NUMBER_THEN_WORD = re.compile(rf"(?<![\w.,])(\d+(?:,\d+)*(?:\.\d+)?)(\s?)({_INDIC_WORD}(?:\s{_INDIC_WORD})?)")
+_NEXT_WORD = re.compile(rf"\s*({_INDIC_WORD}|[^\W\d_]+)")
+_AND = {_nfc(w) for w in "और व आणि மற்றும் మరియు ಮತ್ತು എന്നിവ এবং અને ਅਤੇ ଏବଂ".split()}
+_MULTIPLIERS = {"thousand", "lakh", "crore"}
+_RUPEE_SIGN_BEFORE = re.compile(r"(?:₹|\bRs\.?|\bINR)\s?$", re.IGNORECASE)
+
+
+def _english(unit: str, value: float) -> str:
+    singular, plural = _ENGLISH[unit]
+    return singular if value == 1 else plural
 
 
 def _replace(m: re.Match) -> str:
-    number, space, words = m[1], m[2], m[3]
+    number, space, words = m[1], m[2], _nfc(m[3])
     first = words.split()[0]
     found, rest = (_TABLE[words], "") if words in _TABLE else (_TABLE.get(first), words[len(first) :])
     if not found:
         return m[0]
-    unit, ending = found
+    unit, ending, adjective = found
+    if adjective and (after := _NEXT_WORD.match(rest + m.string[m.end() :])) and after[1] not in _AND:
+        return m[0]  # "2 बड़े कमरे": 2 big rooms, not adults
     value = float(number.replace(",", ""))
     if unit == "year" and value.is_integer() and 1900 <= value <= 2100:
         return m[0]  # "2024 ஆண்டு": the year 2024, not 2024 years
-    singular, plural = _ENGLISH[unit]
-    english = singular if value == 1 else plural
-    return f"{number}{space or ' '}{english}{'-' + ending if ending else ''}{rest}"
+    english = _english(unit, value)
+    rupee_sign = bool(_RUPEE_SIGN_BEFORE.search(m.string, 0, m.start()))
+    if unit in _MULTIPLIERS and not ending and (nxt := _NEXT_WORD.match(rest)):
+        then = _TABLE.get(_nfc(nxt[1]))
+        if then and then[0] == "rupee":  # "2 லட்சம் ரூபாய்" -> "2 lakh rupees"
+            english += "" if rupee_sign else " rupees"
+            ending, rest = then[1], rest[nxt.end() :]
+    elif unit == "rupee" and rupee_sign:
+        english = ""  # "₹500 ரூபாய்க்கு" -> "₹500-க்கு": the voice reads ₹500 as "five hundred rupees"
+    spoken = f"{space or ' '}{english}" if english else ""
+    return f"{number}{spoken}{'-' + ending if ending else ''}{rest}"
 
 
 def english_units(text: str) -> str:

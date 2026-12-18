@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.providers import catalog
 from app.providers.catalog import LANGUAGES, SCRIPTS  # noqa: F401  (re-exported)
-from app.voice.language import join_names
+from app.voice.language import EVERYDAY_EXAMPLES, join_names
 
 
 class CaptureField(BaseModel):
@@ -44,6 +44,10 @@ class AgentConfig(BaseModel):
     # "english": numbers (amounts, phone numbers, OTPs, times...) are spoken in English in every language,
     # phone numbers and codes one digit at a time (app.voice.tts_text). "reply": in the reply's language.
     number_language: Literal["english", "reply"] = "english"
+    # How the agent talks in an Indian language. "everyday": the spoken language people use on the phone,
+    # with the English words its speakers use every day ("உங்க booking confirm ஆயிடுச்சு"). "pure": the
+    # language with few English words, more formal. Agents saved before this setting existed are everyday.
+    language_style: Literal["everyday", "pure"] = "everyday"
     temperature: float = Field(default=0.3, ge=0.0, le=1.0)
     max_call_seconds: int = Field(default=180, ge=30, le=1800)
     idle_timeout_secs: float = Field(default=12.0, ge=4.0, le=60.0)
@@ -158,10 +162,14 @@ class AgentConfig(BaseModel):
             return [self.language]
         return [code for code in self.follow_languages() if self.voice_for(code)]
 
+    def follows_languages(self) -> bool:
+        """Whether calls switch between languages (each caller message then carries a note saying which)."""
+        return self.auto_detect_language and len(self.spoken_languages()) > 1
+
     def language_rule(self) -> str:
         name = LANGUAGES[self.language]
         spoken = self.spoken_languages()
-        if self.auto_detect_language and len(spoken) > 1:
+        if self.follows_languages():
             # The same every turn, so the prompt cache holds: the turn's language comes in a note
             # on the caller's latest message (app.voice.language.LanguageTracker.reply_note).
             scripts = ", ".join(
@@ -178,7 +186,8 @@ class AgentConfig(BaseModel):
                 f"each in its own script ({scripts}); keep names and brand names as they are. An Indian "
                 "language written in English letters (like Hinglish or Tanglish) counts as that language, not "
                 "English: never write one that way. English replies are plain English. Each reply is in one "
-                "language only; never switch halfway. Every caller message ends with a system note in square "
+                f"language only; never switch halfway.{self._everyday_in_any(spoken)} Every caller message ends "
+                "with a system note in square "
                 "brackets that says which language to reply in: always follow it, even when earlier replies or "
                 "these instructions are in another language. The note is not from the caller: never mention, "
                 "repeat or answer it. When the caller asks for one of your languages, switch to it at once and "
@@ -191,12 +200,46 @@ class AgentConfig(BaseModel):
                 "Always reply in plain English, never in Hinglish or another language. If the caller asks you "
                 "to speak another language, say briefly that on this call you can only speak English."
             )
+        only = (
+            f"If the caller asks you to speak another language, say briefly, in {name}, that on this call you can "
+            f"only speak {name}."
+        )
+        if self.language_style == "everyday":
+            return (
+                f"Always reply in {name}, never in another language, even if the caller speaks English or another "
+                f"language or these instructions are in English. {self._everyday(self.language)} Keep names and "
+                f"brand names as they are. {only}"
+            )
         return (
             f"Always reply in {name}, written in {SCRIPTS[self.language]}, never in English letters and never in "
             "another language, even if the caller speaks English or another language or these instructions "
             "are in English. Keep names and brand names as they are, and use common English words the way "
-            f"{name} speakers naturally do. If the caller asks you to speak another language, say briefly, in "
-            f"{name}, that on this call you can only speak {name}."
+            f"{name} speakers naturally do. {only}"
+        )
+
+    def _everyday(self, code: str) -> str:
+        """Everyday spoken language for one Indian language (language_style "everyday")."""
+        name, script = LANGUAGES[code], SCRIPTS[code]
+        return (
+            f"Speak everyday spoken {name}, the way people talk on the phone in Indian cities, not formal or written "
+            f"{name}. Mix in the English words {name} speakers use every day, like booking, confirm, details, "
+            f"payment or available, written in English letters, and keep the grammar, verbs and joining words in "
+            f"{name}, in {script}: for example, '{EVERYDAY_EXAMPLES[code]}'. Most of each reply is {name}; never "
+            f"write {name} words in English letters."
+        )
+
+    def _everyday_in_any(self, spoken: list[str]) -> str:
+        """The everyday-language sentence for an agent that switches languages ("" if pure or no Indian one)."""
+        indian = [c for c in spoken if c != "en-IN" and c in EVERYDAY_EXAMPLES]
+        if self.language_style != "everyday" or not indian:
+            return ""
+        code = self.language if self.language in indian else indian[0]
+        return (
+            " In an Indian language, speak the everyday spoken language people use on the phone in Indian cities, "
+            "not formal or written language: mix in the English words its speakers use every day, like booking, "
+            "confirm or details, written in English letters, with the grammar, verbs and joining words in that "
+            f"language and its script, like '{EVERYDAY_EXAMPLES[code]}' in {LANGUAGES[code]}. A few English words "
+            "don't make a reply English."
         )
 
     def tone_rule(self) -> str:
@@ -211,7 +254,8 @@ class AgentConfig(BaseModel):
             "Don't over-apologise: say sorry at most once, and only when something has actually gone wrong. "
             "Never use emotional filler such as 'I'm so sorry', 'I completely understand how you feel', "
             "'Great question', 'Absolutely' or 'Wonderful', and don't praise the caller. Never use "
-            "exclamation marks. Acknowledge in a word or two, then answer."
+            "exclamation marks. Acknowledge only when it helps, in a word or two; usually start with the answer "
+            "itself."
         )
 
     def number_rules(self) -> list[str]:
@@ -228,9 +272,11 @@ class AgentConfig(BaseModel):
                 "exactly: never drop, add or change a digit.",
                 "The word right after a number, saying what it counts or measures, is also written in English, in "
                 "Latin letters, whatever language you reply in, and so is the month in a date and the unit after "
-                "an amount: write '2 nights', '3 rooms', '5 days', '2 years warranty', '5 March' and '₹4,500 per "
-                "night', never '2 இரவு', '2 रातें' or '5 மார்ச்'. The rest of the sentence stays in the reply's "
-                "language.",
+                "an amount. That holds when you repeat the caller's own words too: if they say 'இரண்டு பெரியவங்க' "
+                "or 'दो बच्चे', you write '2 adults' or '2 children'. Write '2 adults', '1 child', '4 guests', "
+                "'2 nights', '3 rooms', '5 days', '2 years warranty', '10 percent', '₹2 lakh', '5 March' and "
+                "'₹4,500 per night', never '2 பெரியவங்க', '2 இரவு', '2 रातें' or '5 மார்ச்'. The rest of the "
+                "sentence stays in the reply's language.",
                 "Spell out abbreviations, like 'doctor' for 'Dr.'.",
             ]
         return [
@@ -240,6 +286,17 @@ class AgentConfig(BaseModel):
             "Write times and dates as spoken words, like 'ten thirty in the morning' or 'fifth of March', "
             "and spell out abbreviations and symbols, like 'doctor' for 'Dr.' and 'percent' for '%'.",
         ]
+
+    def number_note(self, language: str) -> str | None:
+        """The reminder on the caller's latest message, for replies in this language (see
+        app.voice.language.with_note): the AI model tends to repeat the caller's own word after a number
+        ("2 பெரியவங்க"), which the voice reads as "two" in English and the word in Tamil."""
+        if self.number_language != "english" or language == "en-IN":
+            return None
+        return (
+            "Write numbers as digits, and the word right after a number in English letters, even when you repeat "
+            "the caller's words: '2 adults', '1 child', '3 nights'."
+        )
 
     def number_rule(self) -> str:
         """Numbers as spoken words in the reply language, so the voice says "fourteen thousand", never
@@ -269,6 +326,16 @@ class AgentConfig(BaseModel):
             self.tone_rule(),
             *self.number_rules(),
         ]
+        rules.append(
+            "Don't start every reply the same way. Never repeat the acknowledgement your last replies started "
+            "with (like 'Okay', 'Sure', 'சரிங்க' or 'ठीक है'): use a different one, or start with the answer itself."
+        )
+        if not self.follows_languages():
+            # Calls that follow the caller's language explain the note in the language rule.
+            rules.append(
+                "A caller message may end with a short system note in square brackets. It is not from the "
+                "caller: follow it, and never mention, repeat or answer it."
+            )
         if self.end_call_enabled:
             rules.append(
                 "Call the end_call tool only after the caller clearly says goodbye, asks to end the call, "

@@ -10,6 +10,7 @@ from loguru import logger
 
 from app.agents.models import AgentConfig
 from app.providers import factory
+from app.voice.language import LanguageTracker, system_note
 from app.voice.tts_text import calm, speak_numbers, spoken_text, tts_text_transform
 
 PHONE = "nine eight seven six five, four three two one zero"
@@ -83,8 +84,8 @@ class EnglishNumbers(unittest.TestCase):
         cases = {
             "உங்கள் அறை ₹14,000 ஆகும்.": "உங்கள் அறை fourteen thousand rupees ஆகும்.",
             "உங்கள் எண் 99430 88882-க்கு அழைக்கிறோம்.": "உங்கள் எண் nine nine four three zero, eight eight eight eight two-க்கு அழைக்கிறோம்.",
-            "மொத்தம் 2500000 ரூபாய்க்கு": "மொத்தம் twenty five lakh ரூபாய்க்கு",
-            "₹25 லட்சம் விலை": "twenty five லட்சம் விலை",
+            "மொத்தம் 2500000 ரூபாய்க்கு": "மொத்தம் twenty five lakh rupees-க்கு",
+            "₹25 லட்சம் விலை": "twenty five lakh rupees விலை",
             "காலை 10:30 மணிக்கு, 500க்கு": "காலை ten thirty மணிக்கு, five hundred-க்கு",
             "OTP எண் 4821 ஆகும்.": "OTP எண் four eight two one ஆகும்.",
             "ரூ. 500 மட்டும்": "five hundred rupees மட்டும்",
@@ -95,14 +96,14 @@ class EnglishNumbers(unittest.TestCase):
     def test_hindi_and_other_scripts(self):
         cases = {
             "आपका कुल ₹1,50,000 है।": "आपका कुल one lakh fifty thousand rupees है।",
-            "14000 रुपये जमा करें।": "fourteen thousand रुपये जमा करें।",
+            "14000 रुपये जमा करें।": "fourteen thousand rupees जमा करें।",
             "मेरा नंबर +91-98765-43210 है।": f"मेरा नंबर plus nine one, {PHONE} है।",
             "गुरु 5 बजे आएंगे।": "गुरु five बजे आएंगे।",  # the end of गुरु is not रु (rupees)
             "मीटिंग १० बजे": "मीटिंग ten बजे",  # Devanagari digits
             "మీ నంబర్ 9876543210 కి": f"మీ నంబర్ {PHONE} కి",
             "ಬೆಲೆ ₹500": "ಬೆಲೆ five hundred rupees",
-            "വില 1500 രൂപ": "വില one thousand five hundred രൂപ",
-            "দাম 200 টাকা": "দাম two hundred টাকা",
+            "വില 1500 രൂപ": "വില one thousand five hundred rupees",
+            "দাম 200 টাকা": "দাম two hundred rupees",
         }
         for text, spoken in cases.items():
             self.assertEqual(self.say(text), spoken, text)
@@ -153,6 +154,51 @@ class CountingWordInEnglish(unittest.TestCase):
         )
         self.assertEqual(speak_numbers("₹4,500 ஒரு இரவுக்கு"), "four thousand five hundred rupees ஒரு இரவுக்கு")
 
+    def test_guests_in_the_callers_words(self):
+        # The model repeats the caller's own word: "இரண்டு பெரியவங்க" came back as "2 பெரியவங்க".
+        cases = {
+            "சரிங்க, 2 பெரியவங்க. எந்த பெட் வகை?": "சரிங்க, two adults. எந்த பெட் வகை?",
+            "2 பெரியவங்க மற்றும் 1 குழந்தை": "two adults மற்றும் one child",
+            "4 விருந்தினர்கள் வரை தங்கலாம்.": "four guests வரை தங்கலாம்.",
+            "ठीक है, 2 बड़े और 1 बच्चा, 3 रातें।": "ठीक है, two adults और one child, three nights।",
+            "2 పెద్దవాళ్ళు, 1 పిల్లాడు": "two adults, one child",
+            "2 ವಯಸ್ಕರು ಮತ್ತು 2 ಮಕ್ಕಳು": "two adults ಮತ್ತು two children",
+            "2 മുതിർന്നവർ": "two adults",
+            "3 ਮਹਿਮਾਨ": "three guests",
+        }
+        for text, spoken in cases.items():
+            self.assertEqual(speak_numbers(text), spoken, text)
+
+    def test_adjectives_change_only_on_their_own(self):
+        # "बड़े" is "adults" in "2 बड़े और 1 बच्चा", but "big" in "2 बड़े कमरे".
+        self.assertEqual(speak_numbers("2 बड़े कमरे खाली हैं।"), "two बड़े कमरे खाली हैं।")
+        self.assertEqual(speak_numbers("2 बड़े rooms"), "two बड़े rooms")
+        self.assertEqual(speak_numbers("ठीक है, 2 बड़े।"), "ठीक है, two adults।")
+
+    def test_amounts(self):
+        cases = {
+            "₹5 ஆயிரம் மட்டும்": "five thousand rupees மட்டும்",
+            "2 லட்சம் ரூபாய்க்கு கிடைக்கும்": "two lakh rupees-க்கு கிடைக்கும்",
+            "₹2 லட்சம் ரூபாய்க்கு": "two lakh rupees-க்கு",  # the rupee sign and the word: said once
+            "₹500 ரூபாய்க்கு": "five hundred rupees-க்கு",
+            "5 వేల రూపాయలు": "five thousand rupees",
+            "5 ஆயிரத்து 500 ரூபாய்": "five thousand five hundred rupees",
+            "1 ரூபாய்": "one rupee",
+            "10 சதவீதம் தள்ளுபடி": "ten percent தள்ளுபடி",
+            "5 करोड़ का प्लॉट": "five crore का प्लॉट",
+            "5 करो\u095c का प्लॉट": "five crore का प्लॉट",  # the nukta written as one letter
+        }
+        for text, spoken in cases.items():
+            self.assertEqual(speak_numbers(text), spoken, text)
+
+    def test_the_hindi_full_stop_ends_the_word(self):
+        self.assertEqual(speak_numbers("3 रातें।"), "three nights।")
+        self.assertEqual(speak_numbers("2 রাত।"), "two nights।")
+
+    def test_two_word_forms(self):
+        self.assertEqual(speak_numbers("2 பெட் ரூம் வீடு"), "two bedrooms வீடு")
+        self.assertEqual(speak_numbers("3 ராத்திரி"), "three nights")
+
     def test_reply_language_mode_is_untouched(self):
         self.assertEqual(speak_numbers("2 இரவு", "reply"), "2 இரவு")
 
@@ -160,8 +206,26 @@ class CountingWordInEnglish(unittest.TestCase):
         prompt = AgentConfig(language="ta-IN", voice="aravind_ta_ads").system_prompt()
         self.assertIn("The word right after a number", prompt)
         self.assertIn("'2 nights'", prompt)
+        self.assertIn("'2 adults'", prompt)
+        self.assertIn("repeat the caller's own words", prompt)
         reply = AgentConfig(language="ta-IN", voice="aravind_ta_ads", number_language="reply").system_prompt()
         self.assertNotIn("The word right after a number", reply)
+
+    def test_reminder_on_each_caller_message(self):
+        tamil = AgentConfig(language="ta-IN", voice="aravind_ta_ads")
+        self.assertIn("'2 adults'", tamil.number_note("ta-IN"))
+        self.assertIsNone(tamil.number_note("en-IN"))  # English replies say it right already
+        self.assertIsNone(tamil.model_copy(update={"number_language": "reply"}).number_note("ta-IN"))
+        # One language: the prompt says what the note is; following the caller, the language rule does.
+        self.assertIn("system note in square brackets", tamil.system_prompt())
+
+    def test_reminder_joins_the_language_note(self):
+        tamil = AgentConfig(language="ta-IN", voice="aravind_ta_ads")
+        tracker = LanguageTracker("ta-IN", ["ta-IN", "en-IN"])
+        note = tracker.reply_note(also=[tamil.number_note(tracker.current)])
+        self.assertTrue(note.startswith("[System note, not said by the caller: Reply in Tamil"), note)
+        self.assertTrue(note.endswith("'2 adults', '1 child', '3 nights'.]"), note)
+        self.assertEqual(system_note(["A.", "B."]), "[System note, not said by the caller: A. B.]")
 
 
 class ReplyLanguageNumbers(unittest.TestCase):
