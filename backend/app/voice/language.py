@@ -387,7 +387,7 @@ class LanguageTracker:
         if turn.reason == "asked" and turn.switched:
             parts.append(f"The caller asked you to speak {name}: switch now, keep to {name} until they ask for another language, and don't ask them to confirm.")
         elif turn.reason == "complained":
-            parts.append(f"The caller can't follow {language_name(turn.left or '')}: apologise in a few words and continue in {name}.")
+            parts.append(f"The caller can't follow {language_name(turn.left or '')}: continue in {name}, with a brief acknowledgement at most and no apology.")
         elif turn.reason == "spoke" and turn.switched:
             parts.append(f"The caller is now speaking {name}.")
         parts.append(f"Reply {how_to_write(self.current)}.")

@@ -282,6 +282,32 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
           >
             <input type="range" min={0.5} max={2} step={0.05} value={value.pace} onChange={(e) => set('pace', Number(e.target.value))} />
           </Field>
+          <Field
+            label="Speaking style"
+            hint={
+              value.speaking_style === 'friendly'
+                ? 'Warm and expressive, with exclamation marks for good news and thanks.'
+                : 'Calm and to the point, like a trained support agent. Says sorry only when something went wrong.'
+            }
+          >
+            <select value={value.speaking_style} onChange={(e) => set('speaking_style', e.target.value as AgentConfig['speaking_style'])}>
+              <option value="professional">Professional</option>
+              <option value="friendly">Friendly</option>
+            </select>
+          </Field>
+          <Field
+            label="Say numbers in"
+            hint={
+              value.number_language === 'reply'
+                ? 'Amounts and numbers are said in the language of the reply.'
+                : 'Amounts, phone numbers, OTPs and times are said in English in every language. Phone numbers and codes are read one digit at a time.'
+            }
+          >
+            <select value={value.number_language} onChange={(e) => set('number_language', e.target.value as AgentConfig['number_language'])}>
+              <option value="english">English</option>
+              <option value="reply">The reply language</option>
+            </select>
+          </Field>
         </Section>
         {value.auto_detect_language && otherLanguages.length > 0 && (
           <Section

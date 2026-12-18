@@ -144,8 +144,9 @@ def make_stt(cfg: AgentConfig, sample_rate: int) -> tuple[STTService, dict]:
 
 
 def make_tts(cfg: AgentConfig, sample_rate: int) -> TTSService:
-    # Digits the LLM still writes become spoken words ("14000" -> "fourteen thousand").
-    transforms = [("*", tts_text_transform)]
+    # Every line spoken goes through this: numbers read in English words ("₹14,000" -> "fourteen thousand
+    # rupees", phone numbers digit by digit) and, for a professional agent, no exclamation marks.
+    transforms = [("*", tts_text_transform(cfg.number_language, cfg.speaking_style))]
     if cfg.tts_provider == "navana":
         return NavanaTTSService(voice=cfg.voice, language=cfg.language, pace=cfg.pace, sample_rate=sample_rate, text_transforms=transforms)
     if cfg.tts_provider == "gnani":
