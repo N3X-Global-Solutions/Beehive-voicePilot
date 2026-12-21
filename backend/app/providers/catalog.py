@@ -60,36 +60,11 @@ ALL = "*"
 # ---------------------------------------------------------------- voices
 
 
-# Sarvam's voice catalog doesn't give genders. These are read from the persona names, so a language
-# switch keeps a female voice female and a male voice male (matching_voice). Names given to both
-# women and men (Harpreet, Mani, Mrunal, Suman, Sunny) are left out: those voices only switch to the
-# same persona. Check a voice by listening before relying on it.
-_SARVAM_FEMALE = frozenset(
-    """
-    aarti aditi amelia aparna chaitra chandrika chhavi ishita kavitha kavya neha nupur payal pooja priya
-    ritu roopa rupali sanchita sarika shabana shalini shilpa shreya shruti simran sophia suchitra suhani
-    tanya vandana zarina
-    """.split()
-)
-_SARVAM_MALE = frozenset(
-    """
-    aayan aditya advait amit anand aravind arnab aryaman ashok ashutosh ashwin bhavik bimal chetan chirag
-    dev deven girish gokul jaspal kabir kalpit kunal mahesh manan mohit mukul nachiket nilesh ojas rahul
-    ratan rehan rohan rustom sarang shubh soham sumit tarun vaibhav varun vijay vipul
-    """.split()
-)
-
-
-def _persona_gender(name: str) -> str | None:
-    name = name.lower()
-    return "female" if name in _SARVAM_FEMALE else "male" if name in _SARVAM_MALE else None
-
-
 @cache
 def _sarvam_voices() -> list[dict]:
     """Bulbul v4 Flash personas, parsed from Sarvam's voice catalog."""
     raw = json.loads((Path(__file__).resolve().parents[1] / "agents" / "voices.json").read_text())
-    return [{**v, "gender": _persona_gender(v["name"]), "provider": "sarvam"} for v in raw]
+    return [{**v, "provider": "sarvam"} for v in raw]
 
 
 # Navana Bodhi TTS: every named voice speaks all ten of its languages (docs.navana.ai/text-to-speech/voices).
@@ -402,45 +377,31 @@ def default_voice(provider: str, language: str) -> str | None:
 _AGENT_STYLES = ("conversational", "conversation", "customer", "companion", "assistant")
 
 
-def gender(voice: dict) -> str | None:
-    """"female", "male" or None (not known)."""
-    if voice.get("gender"):
-        return voice["gender"]
+def _gender(voice: dict) -> str | None:
     style = str(voice.get("style", "")).lower()
     return "female" if "female" in style else "male" if re.search(r"\bmale\b", style) else None
 
 
-def same_speaker_kind(main: dict, voice: dict) -> bool:
-    """Whether `voice` may stand in for `main` in another language: the same persona, or the same known
-    gender. A caller never hears the agent turn from a woman into a man, or the other way round."""
-    if voice["name"].lower() == main["name"].lower():
-        return True
-    g = gender(main)
-    return g is not None and gender(voice) == g
-
-
 def matching_voice(provider: str, voice_id: str, language: str) -> str | None:
-    """The voice to speak `language` with: the agent's own voice (`voice_id`) if it speaks it, else the
-    same speaker in that language, else one of the same gender (the same style first, then one suited to
-    calls). None if there is none: a voice of the other gender, or of unknown gender, is never picked,
-    and the call doesn't switch to that language (AgentConfig.spoken_languages).
+    """The voice to speak `language` with when the agent's own voice (`voice_id`) can't: the same
+    speaker if the provider has them in that language, else one of the same gender, else one in the
+    same style, else one suited to calls. The agent's own voice if it speaks the language.
     Mirrored in the UI (frontend/src/lib/providers.ts, matchingVoice): keep the two in step."""
     main = find_voice(provider, voice_id)
     if main is not None and voice_fits(main, language):
         return voice_id
-    fits = [v for v in voices(provider) if voice_fits(v, language)]
-    if main is None:
-        own = [v for v in fits if v["language"] == language]
-        return (own or fits)[0]["id"] if fits else None
-    allowed = [v for v in fits if same_speaker_kind(main, v)]
-    # The language's own voices first; a voice offered in every language only if it has none.
-    pool = [v for v in allowed if v["language"] == language] or allowed
+    own = [v for v in voices(provider) if v["language"] == language]
+    pool = own or [v for v in voices(provider) if voice_fits(v, language)]
     if not pool:
         return None
+    if main is None:
+        return pool[0]["id"]
+    gender = _gender(main)
 
-    def score(v: dict) -> tuple[bool, bool, bool]:
+    def score(v: dict) -> tuple[bool, bool, bool, bool]:
         return (
             v["name"].lower() == main["name"].lower(),
+            gender is not None and _gender(v) == gender,
             v.get("style") == main.get("style"),
             any(s in str(v.get("style", "")) for s in _AGENT_STYLES),
         )

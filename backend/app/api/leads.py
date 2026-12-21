@@ -8,7 +8,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_
 from sqlmodel import Session, select
 
-from app.api import paging
 from app.api.deps import agent_or_404, call_out, client_or_404, line_or_404, require_provider_keys
 from app.core.db import CallSession, CampaignEntry, Integration, Lead, get_session
 from app.core.security import Principal, principal
@@ -64,63 +63,36 @@ def _lead_or_404(db: Session, lead_id: str, who: Principal) -> Lead:
     return lead
 
 
-def _lead_filters(client_id: str, source: str, q: str) -> list:
-    where = [Lead.client_id == client_id]
-    if source:
-        where.append(Lead.source == source)
-    if q.strip():
-        term = f"%{q.strip()}%"
-        where.append(or_(Lead.first_name.ilike(term), Lead.last_name.ilike(term), Lead.phone.ilike(term), Lead.email.ilike(term)))
-    return where
-
-
-def _status_filter(status: str) -> list:
-    if status == "do_not_call":
-        return [Lead.do_not_call.is_(True)]
-    return [Lead.status == status] if status else []
-
-
 @router.get("/api/leads")
 def list_leads(
     client_id: str,
     status: str = "",
     source: str = "",
     q: str = "",
-    cursor: str | None = None,
-    ids: str | None = None,
-    limit: int = paging.PAGE_SIZE,
+    limit: int = 200,
+    offset: int = 0,
     who: Principal = Depends(principal),
     db: Session = Depends(get_session),
 ):
-    """A page of a client's leads, newest first (app.api.paging): {items, next_cursor, total}; total
-    on the first page only. ids: just those leads, if they still match. Counts per status:
-    GET /api/leads/counts."""
     client_or_404(db, who, client_id)
-    where = _lead_filters(client_id, source, q) + _status_filter(status)
-    newest_first = (Lead.created_at.desc(), Lead.id.desc())
-    if ids is not None:
-        rows = db.exec(select(Lead).where(Lead.id.in_(paging.id_list(ids)), *where).order_by(*newest_first)).all()
-        return {"items": [lead_out(x) for x in rows], "next_cursor": None}
-    limit = paging.page_size(limit)
-    query = select(Lead).where(*where)
-    if cursor:
-        query = query.where(paging.older_than(Lead.created_at, Lead.id, cursor))
-    rows = db.exec(query.order_by(*newest_first).limit(limit + 1)).all()
-    page, next_cursor = paging.page_of(rows, limit, lambda x: paging.time_cursor(x.created_at, x.id))
-    out = {"items": [lead_out(x) for x in page], "next_cursor": next_cursor}
-    if not cursor:
-        out["total"] = db.exec(select(func.count()).select_from(Lead).where(*where)).one()
-    return out
-
-
-@router.get("/api/leads/counts")
-def lead_counts(client_id: str, source: str = "", q: str = "", who: Principal = Depends(principal), db: Session = Depends(get_session)):
-    """Leads per status (and do-not-call) for the filter chips, with the search and source applied."""
-    client_or_404(db, who, client_id)
-    where = _lead_filters(client_id, source, q)
-    counts = dict(db.exec(select(Lead.status, func.count()).where(*where).group_by(Lead.status)).all())
-    dnc = db.exec(select(func.count()).select_from(Lead).where(*where, Lead.do_not_call.is_(True))).one()
-    return {**{s: counts.get(s, 0) for s in LEAD_STATUSES}, "do_not_call": dnc}
+    base = select(Lead).where(Lead.client_id == client_id)
+    if source:
+        base = base.where(Lead.source == source)
+    if q.strip():
+        term = f"%{q.strip()}%"
+        base = base.where(or_(Lead.first_name.ilike(term), Lead.last_name.ilike(term), Lead.phone.ilike(term), Lead.email.ilike(term)))
+    # Counts per status for the filter chips (before the status filter itself).
+    matching = base.subquery()
+    counts = dict(db.exec(select(matching.c.status, func.count()).group_by(matching.c.status)).all())
+    dnc = db.exec(select(func.count()).select_from(matching).where(matching.c.do_not_call.is_(True))).one()
+    query = base
+    if status == "do_not_call":
+        query = query.where(Lead.do_not_call.is_(True))
+    elif status:
+        query = query.where(Lead.status == status)
+    total = db.exec(select(func.count()).select_from(query.subquery())).one()
+    rows = db.exec(query.order_by(Lead.created_at.desc()).offset(max(0, offset)).limit(max(1, min(limit, 500)))).all()
+    return {"items": [lead_out(x) for x in rows], "total": total, "counts": {**{s: counts.get(s, 0) for s in LEAD_STATUSES}, "do_not_call": dnc}}
 
 
 @router.post("/api/clients/{client_id}/leads", status_code=201)

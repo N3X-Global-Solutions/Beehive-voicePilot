@@ -1095,19 +1095,6 @@ td:last-child {
   min-width: 150px;
 }
 
-/* A long status filter scrolls sideways inside itself on a phone instead of widening the page.
-   The focus ring (3px) stays inside the bar's 3px padding. */
-.table-toolbar .segmented {
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.table-toolbar .segmented button {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
 .row-link {
   display: flex;
   align-items: center;

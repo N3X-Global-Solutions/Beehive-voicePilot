@@ -3,7 +3,6 @@
 import asyncio
 import json
 import time
-from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -20,7 +19,7 @@ from app.providers import catalog
 from app.providers.factory import chat_request
 from app.providers.llm import LLMError, record_llm_charge, translate_phrases
 from app.outreach.runtime import prepare_call
-from app.voice.language import LanguageTracker, agent_reply_note, with_note
+from app.voice.language import LanguageTracker, with_note
 
 router = APIRouter(tags=["testing"])
 
@@ -32,7 +31,6 @@ class ChatIn(BaseModel):
 class TranslateIn(BaseModel):
     language: str
     texts: dict[str, str] = Field(max_length=10)
-    style: Literal["everyday", "pure"] = "everyday"  # the agent's language_style
 
 
 @router.post("/api/agents/{agent_id}/chat")
@@ -63,13 +61,12 @@ async def chat(agent_id: str, body: ChatIn, who: Principal = Depends(principal),
     first_new = len(messages)  # what this turn adds is returned, so the next turn keeps tool results
     # Following the caller's language works as on a call: the caller's turns so far decide the
     # language, and the request carries the note (the returned messages don't).
-    spoken = cfg.spoken_languages()
-    tracker = LanguageTracker(cfg.language, spoken, follow=cfg.follow_caller, style=cfg.language_style) if len(spoken) > 1 else None
+    tracker = LanguageTracker(cfg.language, cfg.follow_languages()) if cfg.auto_detect_language else None
     if tracker:
         for m in history:
             if m["role"] == "user" and m["content"].strip():
                 tracker.observe(m["content"])
-    note = agent_reply_note(cfg, tracker, messages)
+    note = tracker.reply_note() if tracker else None
     tool_log: list[dict] = []
     cost = 0.0
     ended = False
@@ -185,7 +182,7 @@ async def translate(body: TranslateIn, db: Session = Depends(get_session)):
     if not texts or body.language == "en-IN":
         return {"texts": body.texts}
     try:
-        translated = await translate_phrases(provider, body.language, texts, style=body.style)
+        translated = await translate_phrases(provider, body.language, texts)
     except LLMError as e:
         raise HTTPException(502, public_error(str(e)))
     return {"texts": {**body.texts, **translated}}

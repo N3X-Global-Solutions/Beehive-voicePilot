@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 
 /** Live updates from the server (GET /api/events, Server-Sent Events): small notices such as
  *  "call X changed". A notice carries no data: the page fetches what it shows through the API.
- *  A commit that changes many rows at once (a CSV import) sends a resync instead.
  *
  *  One stream per tab, opened while any page listens and closed a little after the last one
  *  stops. While the stream is down (network, server restart), listeners get a resync every
@@ -10,11 +9,9 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
  *  catch up on what they missed. A tab hidden for HIDDEN_CLOSE_MS closes its stream; it reopens,
  *  with a resync, when the tab is shown again. */
 
-export const KINDS = ['call', 'lead', 'campaign', 'entry', 'callback', 'whatsapp'] as const
-export type Kind = (typeof KINDS)[number]
-/** What changed: a row's kind and id, its status, and the ids it belongs to (the backend's
- *  app/core/events.py says which kind carries which). */
-export type Notice = { kind: Kind; id: string; status?: string; client_id?: string; agent_id?: string; lead_id?: string; campaign_id?: string }
+export type CallNotice = { kind: 'call'; id: string; agent_id: string; status: string }
+export type Notice = CallNotice
+type Kind = Notice['kind']
 
 const FALLBACK_MS = 30_000
 const HIDDEN_CLOSE_MS = 60_000
@@ -67,7 +64,7 @@ function open() {
       retryMs = Math.min(retryMs * 2, RETRY_MAX_MS)
     } // else the browser is reconnecting by itself
   }
-  for (const kind of KINDS) es.addEventListener(kind, (e) => dispatch(kind, e))
+  es.addEventListener('call', (e) => dispatch('call', e))
   es.addEventListener('resync', resyncAll) // this tab fell behind: everything again
 }
 
@@ -128,96 +125,20 @@ function onResync(fn: () => void) {
   }
 }
 
-/** Runs `onNotice` for each live notice of the given kind(s), and `onResync` whenever the page
- *  should fetch everything again (after the stream was down, every 30 s while it is, or after a
- *  bulk change). Both always see the latest props: no need to memoize them. */
-export function useLive(kinds: Kind | readonly Kind[], onNotice: (n: Notice) => void, onResyncFn: () => void) {
+/** Runs `onNotice` for each live notice of `kind`, and `onResync` whenever the page should fetch
+ *  everything again (after the stream was down, or every 30 s while it is). Both always see the
+ *  latest props: no need to memoize them. */
+export function useLive(kind: Kind, onNotice: (n: Notice) => void, onResyncFn: () => void) {
   const latest = useRef({ onNotice, onResyncFn })
   useLayoutEffect(() => {
     latest.current = { onNotice, onResyncFn }
   })
-  const key = typeof kinds === 'string' ? kinds : kinds.join(',')
   useEffect(() => {
-    const stops = (key.split(',') as Kind[]).map((kind) => listen(kind, (n) => latest.current.onNotice(n)))
-    stops.push(onResync(() => latest.current.onResyncFn()))
-    return () => stops.forEach((stop) => stop())
-  }, [key])
-}
-
-const RELOAD_DELAY_MS = 500 // notices that come together cause one reload
-
-/** Runs a reload soon, once for notices that come together, never two at a time (one asked for
- *  during another runs after it), and not while the tab is hidden (it runs when shown again). */
-class Reloader {
-  private timer: number | undefined
-  private running = false
-  private again = false
-  private stale = false
-  private stopped = false
-  private readonly run: () => Promise<unknown> | void
-
-  constructor(run: () => Promise<unknown> | void) {
-    this.run = run
-  }
-
-  schedule = () => {
-    if (this.stopped) return
-    if (document.hidden) this.stale = true
-    else if (this.running) this.again = true
-    else if (this.timer === undefined) this.timer = window.setTimeout(this.fire, RELOAD_DELAY_MS)
-  }
-
-  shown = () => {
-    if (document.hidden || !this.stale) return
-    this.stale = false
-    this.schedule()
-  }
-
-  stop() {
-    this.stopped = true
-    window.clearTimeout(this.timer)
-  }
-
-  private fire = async () => {
-    this.timer = undefined
-    this.running = true
-    try {
-      await this.run()
-    } catch {
-      // the page shows its own error; the next notice or resync tries again
-    } finally {
-      this.running = false
-      if (this.again) {
-        this.again = false
-        this.schedule()
-      }
-    }
-  }
-}
-
-/** Calls `reload` when a notice of the given kind(s) matches, and on every resync: for what isn't
- *  a paged list (counts, a header, a dialog). Notices that come together cause one reload, reloads
- *  never overlap, and a hidden tab reloads when it is shown again instead. `match` and `reload`
- *  always see the latest props. */
-export function useLiveReload(kinds: Kind | readonly Kind[], match: (n: Notice) => boolean, reload: () => Promise<unknown> | void) {
-  const latest = useRef({ match, reload })
-  useLayoutEffect(() => {
-    latest.current = { match, reload }
-  })
-  const reloader = useRef<Reloader | null>(null)
-  useEffect(() => {
-    const r = new Reloader(() => latest.current.reload())
-    reloader.current = r
-    document.addEventListener('visibilitychange', r.shown)
+    const stopNotices = listen(kind, (n) => latest.current.onNotice(n))
+    const stopResync = onResync(() => latest.current.onResyncFn())
     return () => {
-      document.removeEventListener('visibilitychange', r.shown)
-      r.stop()
-      reloader.current = null
+      stopNotices()
+      stopResync()
     }
-  }, [])
-  useLive(
-    kinds,
-    (n) => latest.current.match(n) && reloader.current?.schedule(),
-    () => reloader.current?.schedule(),
-  )
+  }, [kind])
 }

@@ -1,23 +1,43 @@
-import { useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Navigate } from '@/app/routes'
 import { Icon } from '@/components/Icon'
-import { ListEnd } from '@/components/ListEnd'
-import { NewRowsButton } from '@/components/NewRowsButton'
 import { CardGridSkeleton } from '@/components/Skeleton'
 import { Badge, EmptyState, PageHead } from '@/components/ui'
 import { api, type Campaign, type Client } from '@/lib/api'
 import { formatDate } from '@/lib/format'
-import { topInView } from '@/lib/hooks'
 import { CAMPAIGN_STATUS, daysLabel, progressOf, windowLabel } from '@/lib/leads'
-import { newestBy, useLiveList } from '@/lib/useLiveList'
 import { CampaignDetail } from './CampaignDetail'
 import { NewCampaignModal } from './NewCampaignModal'
-
-const newestCampaign = newestBy<Campaign>((c) => c.created_at)
 
 /** Campaigns: call a client's new leads with an agent, inside calling hours, with retries. */
 export function CampaignsPage({ clients, navigate, campaignId }: { clients: Client[]; navigate: Navigate; campaignId?: string }) {
   const client = clients[0] // client logins only: their own client
+  const [list, setList] = useState<Campaign[] | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [error, setError] = useState('')
+  const clientId = client?.id
+
+  useEffect(() => {
+    if (!clientId || campaignId) return
+    let cancelled = false
+    const load = () =>
+      api
+        .campaigns(clientId)
+        .then((r) => {
+          if (!cancelled) {
+            setList(r)
+            setError('')
+          }
+        })
+        .catch((e) => !cancelled && setError(e instanceof Error ? e.message : String(e)))
+    void load()
+    const id = setInterval(load, 8000)
+    return () => {
+      cancelled = true
+      clearInterval(id)
+    }
+  }, [clientId, campaignId])
+
   if (campaignId) return <CampaignDetail id={campaignId} clients={clients} navigate={navigate} />
   if (!client) {
     return (
@@ -28,26 +48,6 @@ export function CampaignsPage({ clients, navigate, campaignId }: { clients: Clie
       </div>
     )
   }
-  return <Campaigns key={client.id} client={client} navigate={navigate} />
-}
-
-/** The campaign cards, newest first, a page at a time as the reader scrolls. Live: a card's
- *  status and progress change as its calls happen. */
-function Campaigns({ client, navigate }: { client: Client; navigate: Navigate }) {
-  const clientId = client.id
-  const [creating, setCreating] = useState(false)
-  const top = useRef<HTMLDivElement>(null)
-  const list = useLiveList<Campaign>({
-    query: clientId,
-    kind: ['campaign', 'entry'], // an entry's change moves its campaign's progress
-    fetchPage: (cursor) => api.campaigns(clientId, { cursor }),
-    fetchIds: (ids) => api.campaigns(clientId, { ids }),
-    compare: newestCampaign,
-    relevant: (n) => n.client_id === clientId,
-    idsOf: (n) => (n.kind === 'campaign' ? [n.id] : n.campaign_id ? [n.campaign_id] : []),
-    atTop: () => topInView(top.current),
-  })
-  const campaigns = list.items
 
   return (
     <>
@@ -63,25 +63,14 @@ function Campaigns({ client, navigate }: { client: Client; navigate: Navigate })
           </>
         }
       />
-      <NewRowsButton count={list.fresh} one="campaign" many="campaigns" onShow={list.showFresh} />
-      {list.error ? (
-        <div className="card">
-          <EmptyState
-            icon="alert"
-            tone="red"
-            title="Couldn’t load the campaigns"
-            action={
-              <button className="btn btn-secondary btn-sm" onClick={list.retry}>
-                Try again
-              </button>
-            }
-          >
-            {list.error}
-          </EmptyState>
+      {error && (
+        <div className="banner tone-red">
+          <Icon name="alert" /> <span className="grow">{error}</span>
         </div>
-      ) : !campaigns ? (
+      )}
+      {!list ? (
         <CardGridSkeleton count={4} label="Loading campaigns" />
-      ) : campaigns.length === 0 && !list.fresh ? (
+      ) : list.length === 0 ? (
         <div className="card">
           <EmptyState
             icon="megaphone"
@@ -96,9 +85,8 @@ function Campaigns({ client, navigate }: { client: Client; navigate: Navigate })
           </EmptyState>
         </div>
       ) : (
-        <>
-        <div className="campaign-grid" ref={top}>
-          {campaigns.map((c) => {
+        <div className="campaign-grid">
+          {list.map((c) => {
             const st = CAMPAIGN_STATUS[c.status]
             const { finished, pct } = progressOf(c)
             const s = c.stats.by_status
@@ -152,8 +140,6 @@ function Campaigns({ client, navigate }: { client: Client; navigate: Navigate })
             )
           })}
         </div>
-        <ListEnd hasMore={list.hasMore} more={list.more} onMore={list.loadMore} onRetry={list.retryMore} count={campaigns.length} noun="campaigns" />
-        </>
       )}
       {creating && (
         <NewCampaignModal

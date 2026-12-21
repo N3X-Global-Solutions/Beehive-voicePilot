@@ -4,22 +4,27 @@ A client login sees only its own agents' calls, without provider cost.
 GET /api/calls lists calls newest first, a page at a time, as slim rows (no transcript, no
 per-turn latency): the table's columns. GET /api/calls/{id} has everything about one call.
 
-Pages use a cursor (the last row's start time and id), see app.api.paging; ids=a,b,c fetches
-given calls (live updates refresh just the rows that changed).
+Pages use a cursor (the last row's start time and id), not an offset, so a page never repeats or
+skips a row while new calls arrive at the top, and the query stays an index walk however deep the
+page. ids=a,b,c fetches given calls (live updates refresh just the rows that changed).
 """
 
+import base64
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from sqlmodel import Session, select
 
-from app.api import paging
 from app.api.deps import call_out, can_see_client
 from app.core.db import Agent, CallSession, Client, get_session
 from app.core.security import Principal, principal
 
 router = APIRouter(tags=["calls"])
 
+PAGE_SIZE = 50
 MAX_PAGE = 500  # the overview pages read a larger recent window
+MAX_IDS = 100
 
 # The table's columns. Everything else (transcript, latency per turn, usage) is in GET /api/calls/{id}.
 ROW_FIELDS = (
@@ -34,6 +39,19 @@ def call_row(call: CallSession, who: Principal) -> dict:
     if not who.is_admin:
         row["cost_inr"] = None  # provider cost is administrator-only (deps.ADMIN_ONLY_CALL_FIELDS)
     return row
+
+
+def encode_cursor(call: CallSession) -> str:
+    return base64.urlsafe_b64encode(f"{call.started_at.isoformat()}|{call.id}".encode()).decode().rstrip("=")
+
+
+def decode_cursor(cursor: str) -> tuple[datetime, str]:
+    try:
+        started, call_id = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode().split("|", 1)
+        when = datetime.fromisoformat(started)
+        return (when if when.tzinfo else when.replace(tzinfo=UTC)), call_id
+    except ValueError as exc:  # includes bad base64 and bad UTF-8
+        raise HTTPException(400, "Invalid cursor: load the list again.") from exc
 
 
 def _filters(who: Principal, agent_id: str | None, q: str | None, channel: str | None, status: str | None) -> list:
@@ -67,7 +85,7 @@ def list_calls(
     status: str | None = None,
     cursor: str | None = None,
     ids: str | None = None,
-    limit: int = paging.PAGE_SIZE,
+    limit: int = PAGE_SIZE,
     who: Principal = Depends(principal),
     db: Session = Depends(get_session),
 ):
@@ -78,16 +96,18 @@ def list_calls(
     newest_first = (CallSession.started_at.desc(), CallSession.id.desc())
 
     if ids is not None:
-        rows = db.exec(select(CallSession).where(CallSession.id.in_(paging.id_list(ids)), *where).order_by(*newest_first)).all()
+        wanted = [i for i in ids.split(",") if i][:MAX_IDS]
+        rows = db.exec(select(CallSession).where(CallSession.id.in_(wanted), *where).order_by(*newest_first)).all()
         return {"items": [call_row(c, who) for c in rows], "next_cursor": None}
 
-    limit = paging.page_size(limit, MAX_PAGE)
+    limit = max(1, min(limit, MAX_PAGE))
     query = select(CallSession).where(*where)
     if cursor:
-        query = query.where(paging.older_than(CallSession.started_at, CallSession.id, cursor))
+        started, call_id = decode_cursor(cursor)
+        query = query.where(or_(CallSession.started_at < started, and_(CallSession.started_at == started, CallSession.id < call_id)))
     rows = db.exec(query.order_by(*newest_first).limit(limit + 1)).all()
-    page, next_cursor = paging.page_of(rows, limit, lambda c: paging.time_cursor(c.started_at, c.id))
-    out = {"items": [call_row(c, who) for c in page], "next_cursor": next_cursor}
+    page = rows[:limit]
+    out = {"items": [call_row(c, who) for c in page], "next_cursor": encode_cursor(page[-1]) if len(rows) > limit else None}
     if not cursor:
         out["total"] = db.exec(select(func.count()).select_from(CallSession).where(*where)).one()
     return out

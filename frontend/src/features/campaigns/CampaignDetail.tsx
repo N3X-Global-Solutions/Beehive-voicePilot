@@ -1,29 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Navigate } from '@/app/routes'
 import { Icon } from '@/components/Icon'
-import { ListEnd } from '@/components/ListEnd'
-import { NewRowsButton } from '@/components/NewRowsButton'
 import { Loading, Skeleton, TableSkeleton } from '@/components/Skeleton'
 import { Badge, EmptyState, IconChip, Spinner } from '@/components/ui'
 import { LeadModal } from '@/features/leads/LeadModal'
 import { api, type CallbackRequest, type Campaign, type CampaignEntry, type Client, type EntryStatus, type WhatsAppTrigger } from '@/lib/api'
 import { formatDate, timeAgo } from '@/lib/format'
-import { topInView } from '@/lib/hooks'
 import { CAMPAIGN_STATUS, ENTRY_STATUS, OUTCOME, daysLabel, entryDetail, progressOf, windowLabel } from '@/lib/leads'
-import { useLiveReload, type Notice } from '@/lib/live'
-import { byId, useLiveList } from '@/lib/useLiveList'
 import { CALLBACK_ACTION, CALLBACK_STATUS, MESSAGE_STATUS, TRIGGER_LABEL, callbackDetail, templateLabel } from '@/lib/whatsapp'
 import { CampaignWhatsAppModal } from './CampaignWhatsAppModal'
 
-type Detail = Campaign & { callbacks: CallbackRequest[] }
-
-const ENTRY_COLUMNS = [
-  { label: 'Lead', cell: 'two' },
-  { label: 'Status', cell: 'pill' },
-  { label: 'Tries', cell: 'num' },
-  { label: 'Outcome', cell: 'pill' },
-  { label: 'Details', cell: 'text' },
-] as const
+type Detail = Campaign & { entries: CampaignEntry[]; callbacks: CallbackRequest[] }
 
 const ENTRY_FILTERS: { id: EntryStatus | ''; label: string }[] = [
   { id: '', label: 'All' },
@@ -34,9 +21,7 @@ const ENTRY_FILTERS: { id: EntryStatus | ''; label: string }[] = [
   { id: 'unreachable', label: 'Unreachable' },
 ]
 
-/** One campaign: live progress, outcomes, controls, and its leads a page at a time. Kept current
- *  by live updates: the header and figures reload when anything in this campaign changes, and a
- *  lead's row when its entry, call or WhatsApp message does. */
+/** One campaign: live progress, outcomes, controls, and every lead in it. */
 export function CampaignDetail({ id, clients, navigate }: { id: string; clients: Client[]; navigate: Navigate }) {
   const [c, setC] = useState<Detail | null>(null)
   const [error, setError] = useState('')
@@ -44,52 +29,34 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
   const [filter, setFilter] = useState<EntryStatus | ''>('')
   const [openLead, setOpenLead] = useState<string | null>(null)
   const [editWhatsApp, setEditWhatsApp] = useState(false)
+  const [tick, setTick] = useState(0)
 
-  // The latest load wins: an older response that arrives late is dropped.
-  const loads = useRef(0)
-  const load = useCallback(() => {
-    const n = ++loads.current
-    return api
-      .campaign(id)
-      .then((d) => {
-        if (n !== loads.current) return
-        setC(d)
-        setError('')
-      })
-      .catch((e) => n === loads.current && setError(e instanceof Error ? e.message : String(e)))
-  }, [id])
   useEffect(() => {
+    let cancelled = false
+    const load = () =>
+      api
+        .campaign(id)
+        .then((d) => {
+          if (!cancelled) {
+            setC(d)
+            setError('')
+          }
+        })
+        .catch((e) => !cancelled && setError(e instanceof Error ? e.message : String(e)))
     void load()
+    const t = setInterval(load, 4000)
     return () => {
-      loads.current += 1
+      cancelled = true
+      clearInterval(t)
     }
-  }, [load])
-  useLiveReload(['campaign', 'entry', 'callback', 'whatsapp'], (n) => (n.kind === 'campaign' ? n.id === id : n.campaign_id === id), load)
-
-  const top = useRef<HTMLDivElement>(null)
-  const entries = useLiveList<CampaignEntry>({
-    query: JSON.stringify([id, filter]),
-    // A row shows its entry, the lead's last call and WhatsApp message, and the lead's name and summary.
-    kind: ['entry', 'call', 'whatsapp', 'lead'],
-    fetchPage: (cursor) => api.campaignEntries(id, { status: filter, cursor }),
-    fetchIds: (ids) => api.campaignEntries(id, { status: filter, ids }),
-    compare: byId,
-    relevant: (n) => n.kind === 'lead' || n.campaign_id === id,
-    idsOf: (n: Notice, rows) => {
-      if (n.kind === 'entry') return [n.id]
-      const lead = n.kind === 'lead' ? n.id : n.lead_id
-      return rows.filter((e) => e.lead_id === lead).map((e) => e.id)
-    },
-    atTop: () => topInView(top.current),
-  })
-  const rows = entries.items
+  }, [id, tick])
 
   const cancelCallback = async (r: CallbackRequest) => {
     if (!confirm(`Don’t call ${r.lead.name || r.lead.phone} back?`)) return
     setBusy(r.id)
     try {
       await api.cancelCallback(r.id)
-      void load()
+      setTick((n) => n + 1)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -102,8 +69,7 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
     setBusy(action)
     try {
       await api.campaignAction(id, action)
-      void load()
-      entries.refresh()
+      setTick((n) => n + 1)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -157,7 +123,16 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
           </div>
         </div>
         <div className="card">
-          <TableSkeleton label="" columns={[...ENTRY_COLUMNS]} />
+          <TableSkeleton
+            label=""
+            columns={[
+              { label: 'Lead', cell: 'two' },
+              { label: 'Status', cell: 'pill' },
+              { label: 'Tries', cell: 'num' },
+              { label: 'Outcome', cell: 'pill' },
+              { label: 'Details', cell: 'text' },
+            ]}
+          />
         </div>
       </Loading>
     )
@@ -168,6 +143,7 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
   const o = c.stats.outcomes
   const { finished, pct } = progressOf(c)
   const client = clients.find((x) => x.id === c.client_id)
+  const shown = filter ? c.entries.filter((e) => e.status === filter) : c.entries
   const waChoices = Object.entries(c.whatsapp ?? {}) as [WhatsAppTrigger, NonNullable<Campaign['whatsapp'][WhatsAppTrigger]>][]
   const waTotal = c.whatsapp_stats.sent + c.whatsapp_stats.failed + c.whatsapp_stats.pending
   const showWhatsApp = waChoices.length > 0 || waTotal > 0
@@ -338,7 +314,7 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
       </div>
 
       {(c.callbacks.length > 0 || (cb.enabled && cbCalls)) && (
-        <div className="card" style={{ marginBottom: 'var(--gap)' }}>
+        <div className="card">
           <div className="card-head">
             <div className="grow">
               <h3>Call-me-back taps</h3>
@@ -376,14 +352,7 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
                     const rs = CALLBACK_STATUS[r.status]
                     const detail = callbackDetail(r)
                     return (
-                      <tr
-                        key={r.id}
-                        className="clickable"
-                        tabIndex={client ? 0 : undefined}
-                        onClick={() => client && setOpenLead(r.lead_id)}
-                        onKeyDown={(ev) => client && ev.target === ev.currentTarget && (ev.key === 'Enter' || ev.key === ' ') && (ev.preventDefault(), setOpenLead(r.lead_id))}
-                        aria-label={`Open ${r.lead.name || r.lead.phone}`}
-                      >
+                      <tr key={r.id} className="clickable" onClick={() => client && setOpenLead(r.lead_id)}>
                         <td>
                           <span className="cell-title" style={{ display: 'block' }}>
                             {r.lead.name || r.lead.phone}
@@ -418,7 +387,6 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
                                 void cancelCallback(r)
                               }}
                               disabled={busy === r.id}
-                              aria-label={`Don’t call ${r.lead.name || r.lead.phone} back`}
                             >
                               {busy === r.id ? <Spinner /> : null} Cancel
                             </button>
@@ -434,62 +402,26 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
         </div>
       )}
 
-      <NewRowsButton count={entries.fresh} one="lead" many="leads" onShow={entries.showFresh} />
-      <div className="card" ref={top}>
+      <div className="card">
         <div className="table-toolbar">
-          <div className="segmented" role="group" aria-label="Lead status">
+          <div className="segmented">
             {ENTRY_FILTERS.map((f) => (
-              <button key={f.id || 'all'} className={filter === f.id ? 'active' : ''} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
+              <button key={f.id || 'all'} className={filter === f.id ? 'active' : ''} onClick={() => setFilter(f.id)}>
                 {f.label}
                 {f.id && s[f.id] ? <span className="seg-count">{s[f.id]}</span> : null}
               </button>
             ))}
           </div>
-          <span className="muted small" style={{ marginLeft: 'auto' }} aria-live="polite">
-            {entries.total != null ? (
-              `${entries.total.toLocaleString()} ${filter ? 'matching' : entries.total === 1 ? 'lead' : 'leads'}`
-            ) : entries.error ? null : (
-              <Skeleton w={56} h={10} />
-            )}
+          <span className="muted small" style={{ marginLeft: 'auto' }}>
+            {shown.length} of {c.entries.length}
           </span>
         </div>
-        {entries.error ? (
-          <EmptyState
-            icon="alert"
-            tone="red"
-            title="Couldn’t load this campaign’s leads"
-            action={
-              <button className="btn btn-secondary btn-sm" onClick={entries.retry}>
-                Try again
-              </button>
-            }
-          >
-            {entries.error}
+        {shown.length === 0 ? (
+          <EmptyState icon="search" tone="gray" title="No leads here">
+            Try another filter.
           </EmptyState>
-        ) : !rows ? (
-          <TableSkeleton label="Loading leads" rows={8} columns={[...ENTRY_COLUMNS]} />
-        ) : rows.length === 0 && !entries.reloading && !entries.fresh ? (
-          filter ? (
-            <EmptyState
-              icon="search"
-              tone="gray"
-              title="No leads here"
-              action={
-                <button className="btn btn-secondary btn-sm" onClick={() => setFilter('')}>
-                  Show all leads
-                </button>
-              }
-            >
-              No lead in this campaign is “{ENTRY_FILTERS.find((f) => f.id === filter)?.label}” right now.
-            </EmptyState>
-          ) : (
-            <EmptyState icon="users" tone="gray" title="No leads in this campaign yet">
-              {c.always_on ? 'New leads are added as they arrive.' : 'This campaign has no leads.'}
-            </EmptyState>
-          )
         ) : (
-          <>
-          <div className={`table-wrap${entries.reloading ? ' is-reloading' : ''}`} aria-busy={entries.reloading || undefined}>
+          <div className="table-wrap">
             <table>
               <thead>
                 <tr>
@@ -502,18 +434,11 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
                 </tr>
               </thead>
               <tbody>
-                {rows.map((e) => {
+                {shown.map((e) => {
                   const es = ENTRY_STATUS[e.status]
                   const detail = entryDetail(e)
                   return (
-                    <tr
-                      key={e.id}
-                      className="clickable"
-                      tabIndex={client ? 0 : undefined}
-                      onClick={() => client && setOpenLead(e.lead_id)}
-                      onKeyDown={(ev) => client && (ev.key === 'Enter' || ev.key === ' ') && (ev.preventDefault(), setOpenLead(e.lead_id))}
-                      aria-label={`Open ${e.lead.name || e.lead.phone}`}
-                    >
+                    <tr key={e.id} className="clickable" onClick={() => client && setOpenLead(e.lead_id)}>
                       <td>
                         <span className="cell-title" style={{ display: 'block' }}>
                           {e.lead.name || e.lead.phone}
@@ -550,10 +475,6 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
               </tbody>
             </table>
           </div>
-          {!entries.reloading && (
-            <ListEnd hasMore={entries.hasMore} more={entries.more} onMore={entries.loadMore} onRetry={entries.retryMore} count={rows.length} noun="leads" />
-          )}
-          </>
         )}
       </div>
 
@@ -564,11 +485,11 @@ export function CampaignDetail({ id, clients, navigate }: { id: string; clients:
           onClose={() => setEditWhatsApp(false)}
           onSaved={() => {
             setEditWhatsApp(false)
-            void load()
+            setTick((n) => n + 1)
           }}
         />
       )}
-      {openLead && client && <LeadModal key={openLead} leadId={openLead} client={client} navigate={navigate} onClose={() => setOpenLead(null)} />}
+      {openLead && client && <LeadModal key={openLead} leadId={openLead} client={client} navigate={navigate} onClose={() => setOpenLead(null)} onChanged={() => setTick((n) => n + 1)} />}
     </>
   )
 }

@@ -1,17 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Navigate } from '@/app/routes'
 import { Icon } from '@/components/Icon'
-import { ListEnd } from '@/components/ListEnd'
 import { Modal } from '@/components/Modal'
-import { NewRowsButton } from '@/components/NewRowsButton'
-import { Skeleton, TableSkeleton } from '@/components/Skeleton'
+import { TableSkeleton } from '@/components/Skeleton'
 import { Avatar, Badge, EmptyState, Field, IconChip, PageHead, Spinner } from '@/components/ui'
-import { api, type Client, type Lead, type LeadCounts, type LeadInput, type LeadSource, type LeadStatus } from '@/lib/api'
+import { api, type Client, type LeadInput, type LeadList, type LeadSource, type LeadStatus } from '@/lib/api'
 import { timeAgo } from '@/lib/format'
-import { topInView, useDebounced } from '@/lib/hooks'
 import { LEAD_STATUS, OUTCOME, SOURCE, leadName, sourceLabel } from '@/lib/leads'
-import { useLiveReload } from '@/lib/live'
-import { newestBy, useLiveList } from '@/lib/useLiveList'
 import { ImportLeadsModal } from './ImportLeadsModal'
 import { LeadModal } from './LeadModal'
 
@@ -29,11 +24,52 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: 'do_not_call', label: 'Do not call' },
 ]
 
-const newestLead = newestBy<Lead>((lead) => lead.created_at)
-
 /** The people a client's agents call: CSV imports, hand-added leads and inbound callers (later: the CRM). */
 export function LeadsPage({ clients, navigate }: { clients: Client[]; navigate: Navigate }) {
   const client = clients[0] // client logins only: their own client
+  const [status, setStatus] = useState<Filter>('')
+  const [source, setSource] = useState<LeadSource | ''>('')
+  const [query, setQuery] = useState('')
+  const [q, setQ] = useState('')
+  const [list, setList] = useState<LeadList | null>(null)
+  const [error, setError] = useState('')
+  const [refresh, setRefresh] = useState(0)
+  const [adding, setAdding] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const clientId = client?.id
+
+  // Search as you type, without a request per keystroke.
+  useEffect(() => {
+    const t = setTimeout(() => setQ(query.trim()), 300)
+    return () => clearTimeout(t)
+  }, [query])
+
+  useEffect(() => {
+    if (!clientId) return
+    let cancelled = false
+    const load = () =>
+      api
+        .leads(clientId, { status, source, q, limit: 500 })
+        .then((r) => {
+          if (!cancelled) {
+            setList(r)
+            setError('')
+          }
+        })
+        .catch((e) => !cancelled && setError(e instanceof Error ? e.message : String(e)))
+    void load()
+    const id = setInterval(load, 10000) // statuses change while campaigns run
+    return () => {
+      cancelled = true
+      clearInterval(id)
+    }
+  }, [clientId, status, source, q, refresh])
+
+  const reload = () => setRefresh((n) => n + 1)
+  const counts = list?.counts
+  const total = counts ? Object.entries(counts).reduce((s, [k, n]) => (k === 'do_not_call' ? s : s + n), 0) : 0
+
   if (!client) {
     return (
       <div className="card">
@@ -42,55 +78,6 @@ export function LeadsPage({ clients, navigate }: { clients: Client[]; navigate: 
         </EmptyState>
       </div>
     )
-  }
-  return <Leads key={client.id} client={client} navigate={navigate} />
-}
-
-/** Newest first, 50 at a time as the reader scrolls, kept live: statuses change as campaigns call. */
-function Leads({ client, navigate }: { client: Client; navigate: Navigate }) {
-  const clientId = client.id
-  const [status, setStatus] = useState<Filter>('')
-  const [source, setSource] = useState<LeadSource | ''>('')
-  const [query, setQuery] = useState('')
-  const q = useDebounced(query.trim(), 300) // search as you type, without a request per keystroke
-  const [adding, setAdding] = useState(false)
-  const [importing, setImporting] = useState(false)
-  const [openId, setOpenId] = useState<string | null>(null)
-  const top = useRef<HTMLDivElement>(null)
-  const filtered = Boolean(status || source || q)
-
-  const list = useLiveList<Lead>({
-    query: JSON.stringify([status, source, q]),
-    kind: 'lead',
-    fetchPage: (cursor) => api.leads(clientId, { status, source, q, cursor }),
-    fetchIds: (ids) => api.leads(clientId, { status, source, q, ids }),
-    compare: newestLead,
-    relevant: (n) => n.client_id === clientId,
-    atTop: () => topInView(top.current),
-  })
-  const leads = list.items
-
-  // The chips' counts (search and source applied): again whenever a lead changes.
-  const [counts, setCounts] = useState<LeadCounts | null>(null)
-  const countLoads = useRef(0)
-  const loadCounts = useCallback(() => {
-    const n = ++countLoads.current
-    return api.leadCounts(clientId, { source, q }).then((c) => n === countLoads.current && setCounts(c))
-  }, [clientId, source, q])
-  useEffect(() => {
-    loadCounts().catch(() => {}) // the chips show "–" until a later load works
-  }, [loadCounts])
-  useLiveReload('lead', (n) => n.client_id === clientId, loadCounts)
-
-  const changed = () => {
-    list.refresh()
-    void loadCounts().catch(() => {})
-  }
-  const all = counts ? Object.entries(counts).reduce((sum, [k, n]) => (k === 'do_not_call' ? sum : sum + n), 0) : null
-  const clearFilters = () => {
-    setStatus('')
-    setSource('')
-    setQuery('')
   }
 
   return (
@@ -113,23 +100,22 @@ function Leads({ client, navigate }: { client: Client; navigate: Navigate }) {
 
       <div className="filter-chips" role="tablist" aria-label="Lead status">
         {FILTERS.map((f) => {
-          const n = f.id === '' ? all : (counts?.[f.id] ?? null)
+          const n = f.id === '' ? total : (counts?.[f.id] ?? 0)
           return (
             <button key={f.id || 'all'} role="tab" aria-selected={status === f.id} className={`filter-chip${status === f.id ? ' active' : ''}`} onClick={() => setStatus(f.id)}>
               {f.id && f.id !== 'do_not_call' && <span className={`dot tone-${LEAD_STATUS[f.id].tone}`} aria-hidden="true" />}
               {f.label}
-              <span className="n">{n != null ? n.toLocaleString() : '–'}</span>
+              <span className="n">{counts ? n.toLocaleString() : '–'}</span>
             </button>
           )
         })}
       </div>
 
-      <NewRowsButton count={list.fresh} one="lead" many="leads" onShow={list.showFresh} />
-      <div className="card" ref={top}>
+      <div className="card">
         <div className="table-toolbar">
           <div className="input-icon">
             <Icon name="search" size={15} />
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, phone or email" aria-label="Search leads" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, phone or email" />
           </div>
           <select value={source} onChange={(e) => setSource(e.target.value as LeadSource | '')} aria-label="Source">
             <option value="">All sources</option>
@@ -139,29 +125,18 @@ function Leads({ client, navigate }: { client: Client; navigate: Navigate }) {
               </option>
             ))}
           </select>
-          <span className="muted small" style={{ marginLeft: 'auto' }} aria-live="polite">
-            {list.total != null ? (
-              `${list.total.toLocaleString()} ${filtered ? 'matching' : list.total === 1 ? 'lead' : 'leads'}`
-            ) : list.error ? null : (
-              <Skeleton w={56} h={10} />
-            )}
+          <span className="muted small" style={{ marginLeft: 'auto' }}>
+            {list ? `${Math.min(list.items.length, list.total).toLocaleString()} of ${list.total.toLocaleString()}` : ''}
           </span>
         </div>
 
-        {list.error ? (
-          <EmptyState
-            icon="alert"
-            tone="red"
-            title="Couldn’t load the leads"
-            action={
-              <button className="btn btn-secondary btn-sm" onClick={list.retry}>
-                Try again
-              </button>
-            }
-          >
-            {list.error}
-          </EmptyState>
-        ) : !leads ? (
+        {error && (
+          <div className="banner tone-red" style={{ margin: 16 }}>
+            <Icon name="alert" /> <span className="grow">{error}</span>
+          </div>
+        )}
+
+        {!list ? (
           <TableSkeleton
             label="Loading leads"
             rows={10}
@@ -175,62 +150,81 @@ function Leads({ client, navigate }: { client: Client; navigate: Navigate }) {
               { label: 'Last call', cell: 'num' },
             ]}
           />
-        ) : leads.length === 0 && !list.reloading && !list.fresh ? (
-          filtered ? (
-            <EmptyState
-              icon="search"
-              tone="gray"
-              title="No matching leads"
-              action={
-                <button className="btn btn-secondary btn-sm" onClick={clearFilters}>
-                  Clear search and filters
+        ) : total === 0 && !q && !source ? (
+          <EmptyState
+            icon="idCard"
+            title="No leads yet"
+            action={
+              <span className="row" style={{ gap: 8, justifyContent: 'center' }}>
+                <button className="btn btn-primary" onClick={() => setImporting(true)}>
+                  <Icon name="upload" /> Import CSV
                 </button>
-              }
-            >
-              Nothing matches {q ? `“${q}”` : 'these filters'}. Search by name, any part of the phone number, or email.
-            </EmptyState>
-          ) : (
-            <EmptyState
-              icon="idCard"
-              title="No leads yet"
-              action={
-                <span className="row" style={{ gap: 8, justifyContent: 'center' }}>
-                  <button className="btn btn-primary" onClick={() => setImporting(true)}>
-                    <Icon name="upload" /> Import CSV
-                  </button>
-                  <button className="btn btn-secondary" onClick={() => setAdding(true)}>
-                    <Icon name="plus" /> Add lead
-                  </button>
-                </span>
-              }
-            >
-              Import a spreadsheet of leads (phone number plus any other columns), or add one by hand. People who call your numbers are added too.
-            </EmptyState>
-          )
+                <button className="btn btn-secondary" onClick={() => setAdding(true)}>
+                  <Icon name="plus" /> Add lead
+                </button>
+              </span>
+            }
+          >
+            Import a spreadsheet of leads (phone number plus any other columns), or add one by hand. People who call your numbers are added too.
+          </EmptyState>
+        ) : list.items.length === 0 ? (
+          <EmptyState icon="search" tone="gray" title="No matching leads">
+            Try a different filter or search.
+          </EmptyState>
         ) : (
-          <>
-            <div className={`table-wrap${list.reloading ? ' is-reloading' : ''}`} aria-busy={list.reloading || undefined}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Lead</th>
-                    <th>Phone</th>
-                    <th>Status</th>
-                    <th>Outcome</th>
-                    <th>Source</th>
-                    <th className="num">Calls</th>
-                    <th className="num">Last call</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {leads.map((lead) => (
-                    <LeadRow key={lead.id} lead={lead} onOpen={() => setOpenId(lead.id)} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {!list.reloading && <ListEnd hasMore={list.hasMore} more={list.more} onMore={list.loadMore} onRetry={list.retryMore} count={leads.length} noun="leads" />}
-          </>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Lead</th>
+                  <th>Phone</th>
+                  <th>Status</th>
+                  <th>Outcome</th>
+                  <th>Source</th>
+                  <th className="num">Calls</th>
+                  <th className="num">Last call</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.items.map((lead) => {
+                  const name = leadName(lead)
+                  const st = LEAD_STATUS[lead.status] ?? LEAD_STATUS.new
+                  return (
+                    <tr key={lead.id} className="clickable" tabIndex={0} onClick={() => setOpenId(lead.id)} onKeyDown={(e) => e.key === 'Enter' && setOpenId(lead.id)}>
+                      <td>
+                        <span className="row" style={{ flexWrap: 'nowrap', gap: 10 }}>
+                          <Avatar name={name || lead.phone.slice(-4)} seed={lead.id} size="sm" />
+                          <span style={{ minWidth: 0 }}>
+                            <span className="cell-title truncate" style={{ display: 'block', maxWidth: 240 }}>
+                              {name || <span className="faint">No name</span>}
+                            </span>
+                            {lead.email && <span className="cell-sub truncate">{lead.email}</span>}
+                          </span>
+                        </span>
+                      </td>
+                      <td className="mono nowrap">{lead.phone}</td>
+                      <td>
+                        <span className="row nowrap" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                          <Badge tone={st.tone} dot title={st.hint}>
+                            {st.label}
+                          </Badge>
+                          {lead.do_not_call && (
+                            <Badge tone="red" title="Never called by campaigns">
+                              DNC
+                            </Badge>
+                          )}
+                        </span>
+                      </td>
+                      <td>{lead.outcome ? <Badge tone={OUTCOME[lead.outcome].tone}>{OUTCOME[lead.outcome].label}</Badge> : <span className="faint">–</span>}</td>
+                      <td className="muted nowrap">{sourceLabel(lead)}</td>
+                      <td className="num">{lead.attempts}</td>
+                      <td className="num muted nowrap">{lead.last_called_at ? timeAgo(lead.last_called_at) : '–'}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -240,56 +234,13 @@ function Leads({ client, navigate }: { client: Client; navigate: Navigate }) {
           onClose={() => setAdding(false)}
           onAdded={() => {
             setAdding(false)
-            changed()
+            reload()
           }}
         />
       )}
-      {importing && <ImportLeadsModal client={client} onClose={() => setImporting(false)} onImported={changed} />}
-      {openId && <LeadModal key={openId} leadId={openId} client={client} navigate={navigate} onClose={() => setOpenId(null)} onChanged={changed} />}
+      {importing && <ImportLeadsModal client={client} onClose={() => setImporting(false)} onImported={reload} />}
+      {openId && <LeadModal key={openId} leadId={openId} client={client} navigate={navigate} onClose={() => setOpenId(null)} onChanged={reload} />}
     </>
-  )
-}
-
-function LeadRow({ lead, onOpen }: { lead: Lead; onOpen: () => void }) {
-  const name = leadName(lead)
-  const st = LEAD_STATUS[lead.status] ?? LEAD_STATUS.new
-  return (
-    <tr
-      className="clickable"
-      tabIndex={0}
-      onClick={onOpen}
-      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen())}
-      aria-label={`Open ${name || lead.phone}`}
-    >
-      <td>
-        <span className="row" style={{ flexWrap: 'nowrap', gap: 10 }}>
-          <Avatar name={name || lead.phone.slice(-4)} seed={lead.id} size="sm" />
-          <span style={{ minWidth: 0 }}>
-            <span className="cell-title truncate" style={{ display: 'block', maxWidth: 240 }}>
-              {name || <span className="faint">No name</span>}
-            </span>
-            {lead.email && <span className="cell-sub truncate">{lead.email}</span>}
-          </span>
-        </span>
-      </td>
-      <td className="mono nowrap">{lead.phone}</td>
-      <td>
-        <span className="row nowrap" style={{ gap: 6, flexWrap: 'nowrap' }}>
-          <Badge tone={st.tone} dot title={st.hint}>
-            {st.label}
-          </Badge>
-          {lead.do_not_call && (
-            <Badge tone="red" title="Never called by campaigns">
-              DNC
-            </Badge>
-          )}
-        </span>
-      </td>
-      <td>{lead.outcome ? <Badge tone={OUTCOME[lead.outcome].tone}>{OUTCOME[lead.outcome].label}</Badge> : <span className="faint">–</span>}</td>
-      <td className="muted nowrap">{sourceLabel(lead)}</td>
-      <td className="num">{lead.attempts}</td>
-      <td className="num muted nowrap">{lead.last_called_at ? timeAgo(lead.last_called_at) : '–'}</td>
-    </tr>
   )
 }
 

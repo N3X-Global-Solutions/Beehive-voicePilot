@@ -15,11 +15,8 @@ import {
   partPriceText,
   providerName,
   providersFor,
-  sameSpeakerKind,
   switchProvider,
   voiceFits,
-  voiceForLanguage,
-  voiceGender,
   voicesFor,
 } from '@/lib/providers'
 import type { ConfigTab } from './tabs'
@@ -63,7 +60,7 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
     setTranslating({ busy: true, text: `Translating the greeting and messages to ${name}…` })
     try {
       const texts = Object.fromEntries(PHRASES.map((k) => [k, latest.current[k]]))
-      const res = await api.translate(language, texts, latest.current.language_style)
+      const res = await api.translate(language, texts)
       onChange({ ...latest.current, ...res.texts })
       setTranslating({ busy: false, text: `Translated to ${name}. Review the greeting and call messages, then save.` })
     } catch (e) {
@@ -100,10 +97,6 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
   const otherLanguages = languages.filter((code) => code !== value.language)
   const pickLanguages = otherLanguages.filter((code) => !mainVoice || !voiceFits(mainVoice, code) || value.language_voices?.[code])
   const ownVoiceLanguages = otherLanguages.filter((code) => !pickLanguages.includes(code))
-  // Languages with no voice of the same speaker or gender: the call won't switch to them.
-  const noVoiceLanguages = pickLanguages.filter((code) => !voiceForLanguage(catalog, value, code))
-  const mainGender = mainVoice ? voiceGender(mainVoice) : null
-  const listNames = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0])
   const setLanguageVoice = (code: string, id: string) => {
     const { [code]: _old, ...rest } = value.language_voices ?? {}
     set('language_voices', id ? { ...rest, [code]: id } : rest)
@@ -245,25 +238,13 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
               ))}
             </select>
           </Field>
-          <div className="field" style={{ justifyContent: 'flex-end', gap: 12 }}>
+          <div className="field" style={{ justifyContent: 'flex-end' }}>
             <Toggle
               checked={value.auto_detect_language}
               onChange={(v) => set('auto_detect_language', v)}
               label="Follow the caller's language"
               hint={`Start in ${languageName}, then reply in the language the caller speaks or asks for, and switch the voice with it.`}
             />
-            {value.auto_detect_language && (
-              <Toggle
-                checked={value.follow_caller !== false}
-                onChange={(v) => set('follow_caller', v)}
-                label="Switch when the caller speaks another language"
-                hint={
-                  value.follow_caller !== false
-                    ? 'The agent switches when the caller speaks full sentences in another language, or asks for one.'
-                    : 'The agent switches only when the caller asks for a language, or says they can’t follow this one.'
-                }
-              />
-            )}
           </div>
           {translateAlert}
         </Section>
@@ -301,48 +282,6 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
           >
             <input type="range" min={0.5} max={2} step={0.05} value={value.pace} onChange={(e) => set('pace', Number(e.target.value))} />
           </Field>
-          <Field
-            label="Speaking style"
-            hint={
-              value.speaking_style === 'friendly'
-                ? 'Warm and expressive, with exclamation marks for good news and thanks.'
-                : 'Calm and to the point, like a trained support agent. Says sorry only when something went wrong.'
-            }
-          >
-            <select value={value.speaking_style} onChange={(e) => set('speaking_style', e.target.value as AgentConfig['speaking_style'])}>
-              <option value="professional">Professional</option>
-              <option value="friendly">Friendly</option>
-            </select>
-          </Field>
-          <Field
-            label="Language style"
-            hint={
-              value.language_style === 'pure'
-                ? 'Speaks Indian languages with few English words, more formally. Suits callers who prefer pure Tamil, Hindi or Telugu.'
-                : 'Speaks Indian languages the way people talk on the phone, mixing in everyday English words like booking, confirm and details.'
-            }
-          >
-            <select
-              value={value.language_style ?? 'everyday'}
-              onChange={(e) => set('language_style', e.target.value as AgentConfig['language_style'])}
-            >
-              <option value="everyday">Everyday (mixes in English words)</option>
-              <option value="pure">Pure</option>
-            </select>
-          </Field>
-          <Field
-            label="Say numbers in"
-            hint={
-              value.number_language === 'reply'
-                ? 'Amounts and numbers are said in the language of the reply.'
-                : 'Amounts, phone numbers, OTPs and times are said in English in every language. Phone numbers and codes are read one digit at a time.'
-            }
-          >
-            <select value={value.number_language} onChange={(e) => set('number_language', e.target.value as AgentConfig['number_language'])}>
-              <option value="english">English</option>
-              <option value="reply">The reply language</option>
-            </select>
-          </Field>
         </Section>
         {value.auto_detect_language && otherLanguages.length > 0 && (
           <Section
@@ -358,15 +297,8 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
                 the agent keeps its voice when it switches{ownVoiceLanguages.length === otherLanguages.length ? '' : ' to those'}.
               </p>
             )}
-            {noVoiceLanguages.length > 0 && (
-              <p className="muted small wide">
-                {isAdmin ? ttsName : 'The voice service'} has no {mainGender ? `${mainGender} voice` : `voice like ${mainVoice?.name ?? 'this one'}`} in{' '}
-                {listNames(noVoiceLanguages.map((code) => catalog.languages[code]))}, so the agent keeps its current language if the caller speaks{' '}
-                {noVoiceLanguages.length === 1 ? 'it' : 'them'}. It never switches to a voice of the other gender.
-              </p>
-            )}
-            {pickLanguages.filter((code) => !noVoiceLanguages.includes(code)).map((code) => {
-              const options = voicesFor(catalog, value.tts_provider, code).filter((v) => !mainVoice || sameSpeakerKind(mainVoice, v))
+            {pickLanguages.map((code) => {
+              const options = voicesFor(catalog, value.tts_provider, code)
               const chosen = value.language_voices?.[code]
               const automatic = matchingVoice(catalog, value.tts_provider, value.voice, code)
               const groups = [...new Set(options.map((v) => v.group))]

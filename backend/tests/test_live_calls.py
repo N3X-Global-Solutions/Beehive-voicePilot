@@ -173,7 +173,7 @@ class LiveNotices(unittest.IsolatedAsyncioTestCase):
             db.flush()
             call.status = "active"  # two flushes, one notice: the latest state
             db.commit()
-        self.assertEqual(self.drain(self.admin), [{"kind": "call", "id": "n1", "agent_id": "a1", "status": "active", "lead_id": "", "campaign_id": "", "client_id": "acme"}])
+        self.assertEqual(self.drain(self.admin), [{"kind": "call", "id": "n1", "agent_id": "a1", "status": "active", "client_id": "acme"}])
         self.assertEqual(self.drain(self.zen), [], "a client login hears only about its own calls")
 
         with Session(self.engine) as db:
@@ -234,7 +234,7 @@ class Stream(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await anext(stream)).startswith("retry: "))
         self.assertEqual(events.subscriber_count(), 1)
         events.publish([{"kind": "call", "id": "c1", "status": "active", "client_id": "acme"}, {"kind": "call", "id": "c2", "status": "active", "client_id": "zen"}])
-        self.assertEqual(await anext(stream), 'event: call\ndata: {"kind": "call", "id": "c2", "status": "active", "client_id": "zen"}\n\n')  # only its own
+        self.assertEqual(await anext(stream), 'event: call\ndata: {"kind": "call", "id": "c2", "status": "active"}\n\n')  # no client id
         events.close_all()
         with self.assertRaises(StopAsyncIteration):
             await anext(stream)
