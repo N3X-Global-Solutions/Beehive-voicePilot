@@ -73,15 +73,26 @@ def parse_json_reply(text: str) -> dict:
     return value
 
 
-def translation_messages(language: str, texts: dict[str, str]) -> list[dict]:
+def translation_messages(language: str, texts: dict[str, str], *, mixed: bool = True, professional: bool = True) -> list[dict]:
+    """`mixed` and `professional`: the agent's speaking style (AgentConfig.language_mix and tone)."""
     name, script = LANGUAGES[language], SCRIPTS[language]
+    if mixed:
+        style = (
+            f"Write them the way a professional telecaller in India really talks: {name} in {script}, with the "
+            "everyday English words people use on calls (such as call, line, details, time, booking, confirm) kept "
+            f"in English letters. Prefer the word people actually say over the formal or written {name} word."
+        )
+    else:
+        style = f"Use clear, natural spoken {name} in {script}, the way a professional call-centre agent talks."
+    tone = " Keep them calm and professional, without exclamation marks." if professional else " Keep them warm and friendly."
     return [
         {
             "role": "system",
             "content": (
-                f"You translate short phrases that a voice agent speaks on phone calls into {name} ({script}). "
-                f"Use natural, polite, spoken {name}, the way a friendly call-centre agent talks. "
-                "Keep person names, brand names and numbers unchanged. "
+                f"You translate short phrases that a voice agent speaks on phone calls into {name}. {style}{tone} "
+                f"A phrase already in {name} is rewritten in this style. "
+                "Translate the meaning faithfully, without adding words of your own. Keep person names, brand names, "
+                "numbers and anything in double curly braces, like {{first_name|there}}, exactly as they are. "
                 "Reply with only a JSON object that has exactly the same keys as the input."
             ),
         },
@@ -89,10 +100,13 @@ def translation_messages(language: str, texts: dict[str, str]) -> list[dict]:
     ]
 
 
-async def translate_phrases(provider: str, language: str, texts: dict[str, str], *, agent_id: str = "") -> dict[str, str]:
-    """An agent's fixed phrases (greeting, goodbye...) in another language, same keys. Its cost is
-    recorded on the Usage page. Raises LLMError."""
-    data = await complete(provider, translation_messages(language, texts), temperature=0.2)
+async def translate_phrases(
+    provider: str, language: str, texts: dict[str, str], *, agent_id: str = "", mixed: bool = True, professional: bool = True
+) -> dict[str, str]:
+    """An agent's fixed phrases (greeting, goodbye...) in another language, same keys, in its speaking
+    style. Its cost is recorded on the Usage page. Raises LLMError."""
+    messages = translation_messages(language, texts, mixed=mixed, professional=professional)
+    data = await complete(provider, messages, temperature=0.2)
     with Session(engine) as db:
         record_llm_charge(db, provider, data.get("usage") or {}, "translate", agent_id)
     translated = parse_json_reply(reply_text(data))

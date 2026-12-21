@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useSession } from '@/app/session'
 import { Icon } from '@/components/Icon'
 import { Badge, Field, IconChip, Section, Spinner, Toggle } from '@/components/ui'
-import { api, type AgentConfig, type Catalog, type Health, type PartKind, type ProviderId } from '@/lib/api'
+import { api, type AgentConfig, type Catalog, type Health, type PartKind, type PhraseStyle, type ProviderId } from '@/lib/api'
 import {
   CROSS_LANGUAGE_VOICES,
   PART_KEY,
@@ -36,6 +36,46 @@ const PART_INFO: { kind: PartKind; icon: 'mic' | 'brain' | 'headphones'; title: 
   { kind: 'tts', icon: 'headphones', title: 'Voice', description: 'Speaks the replies. Its languages and voices fill the Voice tab.' },
 ]
 
+const phraseStyle = (config: AgentConfig): PhraseStyle => ({ language_mix: config.language_mix, tone: config.tone })
+
+type StyleOption<T extends string> = { id: T; label: string; hint: string }
+
+/** One speaking-style setting: a row of options, with what the chosen one does underneath. */
+function StyleChoice<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  note,
+}: {
+  label: string
+  options: StyleOption<T>[]
+  value: T
+  onChange: (v: T) => void
+  note?: string
+}) {
+  const id = useId()
+  const current = options.find((o) => o.id === value) ?? options[0]
+  return (
+    <div className="field">
+      <span className="field-label" id={`${id}-label`}>
+        {label}
+      </span>
+      <div className="segmented full" role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-hint`}>
+        {options.map((o) => (
+          <button key={o.id} type="button" className={o.id === current.id ? 'active' : ''} aria-pressed={o.id === current.id} onClick={() => onChange(o.id)}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+      <span className="field-hint" id={`${id}-hint`}>
+        {current.hint}
+        {note && ` ${note}`}
+      </span>
+    </div>
+  )
+}
+
 type Props = {
   catalog: Catalog
   health?: Health | null
@@ -53,6 +93,7 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
     latest.current = value
   }, [value])
   const [translating, setTranslating] = useState<{ busy: boolean; text: string } | null>(null)
+  const [restyling, setRestyling] = useState<{ busy: boolean; text: string; failed?: boolean } | null>(null)
   const [providerNote, setProviderNote] = useState<string | null>(null)
 
   const translatePhrases = async (language: string) => {
@@ -60,7 +101,7 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
     setTranslating({ busy: true, text: `Translating the greeting and messages to ${name}…` })
     try {
       const texts = Object.fromEntries(PHRASES.map((k) => [k, latest.current[k]]))
-      const res = await api.translate(language, texts)
+      const res = await api.translate(language, texts, phraseStyle(latest.current))
       onChange({ ...latest.current, ...res.texts })
       setTranslating({ busy: false, text: `Translated to ${name}. Review the greeting and call messages, then save.` })
     } catch (e) {
@@ -68,6 +109,19 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
     }
   }
   const englishPhrases = value.language !== 'en-IN' && PHRASES.some((k) => looksEnglish(value[k]))
+
+  // The fixed phrases are spoken as written, so the speaking style doesn't reach them: rewrite them in it.
+  const restylePhrases = async () => {
+    setRestyling({ busy: true, text: 'Rewriting the greeting and call messages in this style…' })
+    try {
+      const texts = Object.fromEntries(PHRASES.map((k) => [k, latest.current[k]]))
+      const res = await api.translate(latest.current.language, texts, phraseStyle(latest.current))
+      onChange({ ...latest.current, ...res.texts })
+      setRestyling({ busy: false, text: 'Rewritten. Review the greeting (Prompt tab) and call messages (Behaviour tab), then save.' })
+    } catch (e) {
+      setRestyling({ busy: false, text: `Couldn't rewrite them: ${e instanceof Error ? e.message : e}`, failed: true })
+    }
+  }
 
   // The voice provider's voices for this language: its own first, then the cross-language ones.
   const voices = voicesFor(catalog, value.tts_provider, value.language)
@@ -90,6 +144,10 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
   }
 
   const languageName = catalog.languages[value.language]
+  // Speaking style: an English agent that follows the caller can still speak Indian languages; one that
+  // doesn't has no use for the language mix, so the option is hidden (its saved value is kept).
+  const anyIndian = value.language === 'en-IN' && value.auto_detect_language
+  const englishOnly = value.language === 'en-IN' && !value.auto_detect_language
 
   // While following the caller: the voice for each other language. The main voice covers the
   // languages it speaks itself (Navana, Gnani v3); the others get a voice of their own.
@@ -247,6 +305,59 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
             />
           </div>
           {translateAlert}
+        </Section>
+        <Section icon="chat" title="Speaking style" description="How the agent talks on every call. The defaults sound like an experienced telecaller, not an AI." single>
+          {!englishOnly && (
+            <StyleChoice
+              label="Language"
+              value={value.language_mix}
+              onChange={(v) => set('language_mix', v)}
+              options={[
+                {
+                  id: 'mixed',
+                  label: 'Mixed with English',
+                  hint: `${anyIndian ? 'Each Indian language' : languageName} with the everyday English words people use on calls (booking, price, details), the way real telecallers talk. Prices and numbers are said in English.`,
+                },
+                {
+                  id: 'pure',
+                  label: anyIndian ? 'Pure language' : `Pure ${languageName}`,
+                  hint: `Clear, standard ${anyIndian ? 'language' : languageName}, with English only for names, brands and terms that have no common word.`,
+                },
+              ]}
+            />
+          )}
+          <StyleChoice
+            label="Tone"
+            value={value.tone}
+            onChange={(v) => set('tone', v)}
+            options={[
+              { id: 'professional', label: 'Professional', hint: 'Calm and to the point: answers first, no exclamation marks or reacting to every answer.' },
+              { id: 'friendly', label: 'Friendly', hint: 'Warmer and more expressive, with an exclamation mark for good news or thanks.' },
+            ]}
+            note="Either way, the agent apologises only when the business got something wrong."
+          />
+          <StyleChoice
+            label="Reply length"
+            value={value.reply_length}
+            onChange={(v) => set('reply_length', v)}
+            options={[
+              { id: 'short', label: 'Short', hint: 'One sentence, two at most, and one question at a time. Sounds most like a real telecaller.' },
+              { id: 'medium', label: 'Medium', hint: 'Two or three short sentences, for agents that need to explain more, like support.' },
+            ]}
+          />
+          {value.language !== 'en-IN' && (
+            <div className="field">
+              <span className="field-label">Greeting and call messages</span>
+              <div>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={restyling?.busy} onClick={restylePhrases}>
+                  {restyling?.busy ? <Spinner /> : <Icon name="sparkle" size={14} />} Rewrite in this style
+                </button>
+              </div>
+              <span className={`field-hint${restyling?.failed ? ' error-text' : ''}`} role="status">
+                {restyling?.text ?? 'They are spoken exactly as written, so the style above doesn\'t change them. Rewrite them to match, then review and save.'}
+              </span>
+            </div>
+          )}
         </Section>
         <Section icon="headphones" title="Voice" description={isAdmin ? `The voice the agent speaks with, from ${ttsName}. Change the provider in the Providers tab.` : 'The voice the agent speaks with.'}>
           <Field label="Speaker" hint={`${voices.length} ${isAdmin ? `${ttsName} ` : ''}voices available for ${languageName}`}>

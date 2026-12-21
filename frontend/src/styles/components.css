@@ -479,6 +479,10 @@ input[type='range']:focus {
   line-height: 1.5;
 }
 
+.field-hint.error-text {
+  color: var(--red-text);
+}
+
 .char-count {
   font-size: 11.5px;
   color: var(--faint);
