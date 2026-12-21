@@ -24,7 +24,7 @@ from app.providers.navana import NavanaSTTService, NavanaTTSService, follow_mode
 from app.providers.plivo import PlivoTTSService
 from app.voice.language_follow import LanguagePlan, ReplyLanguageNote
 from app.voice.stt_preroll import PrerollSarvamRealtimeSTTService
-from app.voice.tts_text import tts_text_transform
+from app.voice.tts_text import tts_text_transform, tts_text_transform_english_numbers
 
 FAST_DEFAULT_END_OF_SPEECH_MS = 300
 
@@ -115,6 +115,8 @@ def make_stt(cfg: AgentConfig, sample_rate: int) -> tuple[STTService, dict]:
     settings = SarvamRealtimeSTTService.Settings(
         model=catalog.part("sarvam", "stt")["model"],
         language=None if cfg.auto_detect_language else cfg.language,
+        # "codemix" (English words in English letters) would suit the mixed speaking style, but the
+        # SDK documents modes for saaras:v3 only: test it on a live v4 call before switching.
         mode="transcribe",
         stream_type="fast",
     )
@@ -144,8 +146,9 @@ def make_stt(cfg: AgentConfig, sample_rate: int) -> tuple[STTService, dict]:
 
 
 def make_tts(cfg: AgentConfig, sample_rate: int) -> TTSService:
-    # Digits the LLM still writes become spoken words ("14000" -> "fourteen thousand").
-    transforms = [("*", tts_text_transform)]
+    # Digits the LLM still writes become spoken words ("14000" -> "fourteen thousand"): in English
+    # sentences, or in every sentence when the agent says numbers in English (mixed speaking style).
+    transforms = [("*", tts_text_transform_english_numbers if cfg.mixes_english() else tts_text_transform)]
     if cfg.tts_provider == "navana":
         return NavanaTTSService(voice=cfg.voice, language=cfg.language, pace=cfg.pace, sample_rate=sample_rate, text_transforms=transforms)
     if cfg.tts_provider == "gnani":

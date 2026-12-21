@@ -303,12 +303,23 @@ def join_names(codes: list[str], conjunction: str = "and") -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} {conjunction} {names[-1]}"
 
 
-def how_to_write(code: str) -> str:
-    """How a reply in this language must be written, so the voice reads it right."""
+def how_to_write(code: str, mixed: bool = False) -> str:
+    """How a reply in this language must be written, so the voice reads it right. `mixed`: the
+    agent's "Mixed with English" speaking style (AgentConfig.language_mix)."""
     if code == ENGLISH:
         return "in English, using only the Latin alphabet"
     name = language_name(code)
-    return f"in {name}, written in {SCRIPTS[code]}; common English words are fine the way {name} speakers use them"
+    if mixed:
+        return (
+            f"in {name} mixed with everyday English words, the way people talk on business calls: "
+            f"the {name} in {SCRIPTS[code]}, the English words in English letters"
+        )
+    return f"in {name}, written in {SCRIPTS[code]}, keeping English only for names, brands and terms with no common {name} word"
+
+
+def system_note(parts: list[str]) -> str:
+    """A note added to the caller's latest message for the AI model (see with_note)."""
+    return "[System note, not said by the caller: " + " ".join(p for p in parts if p) + "]"
 
 
 @dataclass(frozen=True)
@@ -325,8 +336,10 @@ class Turn:
 class LanguageTracker:
     """The reply language for a call (or a text chat test), updated from each caller turn."""
 
-    def __init__(self, primary: str, available: list[str]):
+    def __init__(self, primary: str, available: list[str], *, mixed: bool = False, reminder: str = ""):
         self.primary = primary
+        self.mixed = mixed  # the agent's "Mixed with English" speaking style
+        self.reminder = reminder  # added to every note: reply length and tone (AgentConfig.reply_reminder)
         self.available = list(dict.fromkeys([primary, *available]))
         self.current = primary
         self.locked = False  # the caller asked for the current language
@@ -387,11 +400,13 @@ class LanguageTracker:
         if turn.reason == "asked" and turn.switched:
             parts.append(f"The caller asked you to speak {name}: switch now, keep to {name} until they ask for another language, and don't ask them to confirm.")
         elif turn.reason == "complained":
-            parts.append(f"The caller can't follow {language_name(turn.left or '')}: apologise in a few words and continue in {name}.")
+            # Not a mistake to apologise for: a telecaller just carries on in the caller's language.
+            parts.append(f"The caller can't follow {language_name(turn.left or '')}: continue in {name} from this reply.")
         elif turn.reason == "spoke" and turn.switched:
             parts.append(f"The caller is now speaking {name}.")
-        parts.append(f"Reply {how_to_write(self.current)}.")
-        return "[System note, not said by the caller: " + " ".join(parts) + "]"
+        parts.append(f"Reply {how_to_write(self.current, self.mixed)}.")
+        parts.append(self.reminder)
+        return system_note(parts)
 
     def describe(self, turn: Turn) -> str:
         """A line for the call's transcript when the language changes."""

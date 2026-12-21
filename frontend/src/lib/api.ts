@@ -16,6 +16,10 @@ export type AgentConfig = {
   language_voices?: Record<string, string>
   voice: string
   pace: number
+  // How the agent talks (Voice tab → Speaking style); see app/agents/models.py.
+  language_mix: LanguageMix // "mixed": the Indian language with everyday English words, numbers in English
+  tone: SpeakingTone // "professional": calm, no exclamation marks; "friendly": warm and expressive
+  reply_length: ReplyLength // "short": one sentence, two at most; "medium": two or three
   temperature: number
   max_call_seconds: number
   idle_timeout_secs: number
@@ -30,6 +34,11 @@ export type AgentConfig = {
 }
 
 export type CaptureField = { name: string; description: string }
+export type LanguageMix = 'mixed' | 'pure'
+export type SpeakingTone = 'professional' | 'friendly'
+export type ReplyLength = 'short' | 'medium'
+/** The parts of the speaking style the agent's fixed phrases are translated or rewritten in. */
+export type PhraseStyle = { language_mix: LanguageMix; tone: SpeakingTone }
 
 export type Agent = {
   id: string
@@ -843,10 +852,10 @@ export const api = {
   updatePhoneLine: (id: string, line: PhoneLineInput) => request<PhoneLine>(`/api/phone-lines/${id}`, { method: 'PUT', body: JSON.stringify(line) }),
   checkPhoneLine: (id: string) => request<PhoneLine>(`/api/phone-lines/${id}/check`, { method: 'POST' }),
   deletePhoneLine: (id: string) => request<{ warning: string }>(`/api/phone-lines/${id}`, { method: 'DELETE' }),
-  translate: (language: string, texts: Record<string, string>) =>
+  translate: (language: string, texts: Record<string, string>, style?: PhraseStyle) =>
     request<{ texts: Record<string, string> }>('/api/translate', {
       method: 'POST',
-      body: JSON.stringify({ language, texts }),
+      body: JSON.stringify({ language, texts, ...style }),
     }),
   usage: (days: number) => request<UsageReport>(`/api/usage?days=${days}&tz=${new Date().getTimezoneOffset()}`),
   addCredit: (provider: string, kind: CreditEntry['kind'], amount_inr: number, note: string) =>

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import time
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -19,7 +20,7 @@ from app.providers import catalog
 from app.providers.factory import chat_request
 from app.providers.llm import LLMError, record_llm_charge, translate_phrases
 from app.outreach.runtime import prepare_call
-from app.voice.language import LanguageTracker, with_note
+from app.voice.language import with_note
 
 router = APIRouter(tags=["testing"])
 
@@ -31,6 +32,9 @@ class ChatIn(BaseModel):
 class TranslateIn(BaseModel):
     language: str
     texts: dict[str, str] = Field(max_length=10)
+    # The agent's speaking style (AgentConfig.language_mix and tone), so the phrases match how it talks.
+    language_mix: Literal["mixed", "pure"] = "mixed"
+    tone: Literal["professional", "friendly"] = "professional"
 
 
 @router.post("/api/agents/{agent_id}/chat")
@@ -59,14 +63,14 @@ async def chat(agent_id: str, body: ChatIn, who: Principal = Depends(principal),
         for t in setup.tools
     ]
     first_new = len(messages)  # what this turn adds is returned, so the next turn keeps tool results
-    # Following the caller's language works as on a call: the caller's turns so far decide the
-    # language, and the request carries the note (the returned messages don't).
-    tracker = LanguageTracker(cfg.language, cfg.follow_languages()) if cfg.auto_detect_language else None
+    # As on a call, the request carries the note on the caller's latest message (the returned messages
+    # don't): language and speaking style. Following the caller's language, their turns so far decide it.
+    tracker = cfg.language_tracker()
     if tracker:
         for m in history:
             if m["role"] == "user" and m["content"].strip():
                 tracker.observe(m["content"])
-    note = tracker.reply_note() if tracker else None
+    note = cfg.reply_note(tracker)
     tool_log: list[dict] = []
     cost = 0.0
     ended = False
@@ -172,7 +176,8 @@ def _record_charge(db: Session, provider: str, usage: dict, source: str, agent_i
 
 @router.post("/api/translate")
 async def translate(body: TranslateIn, db: Session = Depends(get_session)):
-    """Translate an agent's fixed phrases (greeting, goodbye...) into its language (~Rs 0.01)."""
+    """Translate an agent's fixed phrases (greeting, goodbye...) into its language, or rewrite ones
+    already in it, in the agent's speaking style (~Rs 0.01)."""
     if body.language not in LANGUAGES:
         raise HTTPException(422, f"Unsupported language {body.language}")
     provider = catalog.default_llm_provider()
@@ -182,7 +187,9 @@ async def translate(body: TranslateIn, db: Session = Depends(get_session)):
     if not texts or body.language == "en-IN":
         return {"texts": body.texts}
     try:
-        translated = await translate_phrases(provider, body.language, texts)
+        translated = await translate_phrases(
+            provider, body.language, texts, mixed=body.language_mix == "mixed", professional=body.tone == "professional"
+        )
     except LLMError as e:
         raise HTTPException(502, public_error(str(e)))
     return {"texts": {**body.texts, **translated}}

@@ -53,7 +53,7 @@ from app.core.errors import public_error
 from app.agents.tools import END_CALL_DESCRIPTION
 from app.providers import catalog, factory
 from app.providers.llm import translate_phrases
-from app.voice.language import LanguageTracker, Turn
+from app.voice.language import Turn
 from app.voice.language_follow import LanguageFollower, LanguageHints, Phrases
 from app.voice.voicemail import VoicemailDetector
 
@@ -221,12 +221,16 @@ async def run_agent_call(
     phrases = Phrases(
         base={k: getattr(cfg, k) for k in ("goodbye_message", "nudge_message", "repeat_message")},
         primary=cfg.language,
-        translate=lambda language, texts: translate_phrases(cfg.llm_provider, language, texts, agent_id=agent.id),
+        translate=lambda language, texts: translate_phrases(
+            cfg.llm_provider, language, texts, agent_id=agent.id, mixed=cfg.mixes_english(), professional=cfg.tone == "professional"
+        ),
     )
+    # Every request to the AI model carries a note on the caller's latest message: the reply's language
+    # and speaking style (reply length, tone). When following the caller, the tracker decides the language.
+    tracker = cfg.language_tracker()
+    llm.set_reply_note(lambda: cfg.reply_note(tracker))
     language_hints = language_follower = None
-    if cfg.auto_detect_language:
-        tracker = LanguageTracker(cfg.language, cfg.follow_languages())
-        llm.set_reply_note(tracker.reply_note)
+    if tracker is not None:
         language_hints = LanguageHints()
 
         def on_language_switch(turn: Turn, line: str) -> None:

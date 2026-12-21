@@ -7,7 +7,10 @@ Only the voice sees the rewrite: transcripts keep the text as the LLM wrote it.
 It only touches sentences written mostly in Latin script (English, or Hinglish in
 Latin letters). num2words has no Hindi, Tamil, Marathi, Gujarati, Punjabi or Malayalam,
 so for replies in Indian scripts the prompt rule does the work, and any digit left over
-goes to Sarvam's own text normalisation unchanged.
+goes to the voice provider's own text normalisation unchanged. The exception is an agent
+with the "Mixed with English" speaking style: it says numbers in English in every language,
+so its digits become English words in any script ("3200 ரூபாய்" -> "three thousand two
+hundred ரூபாய்").
 """
 
 import re
@@ -74,9 +77,10 @@ def _mostly_latin(text: str) -> bool:
     return bool(letters) and len(_LATIN.findall(text)) * 2 >= len(letters)
 
 
-def speak_numbers(text: str) -> str:
-    """Rewrite the digits in an English sentence the way a person would say them."""
-    if not any(c.isdigit() for c in text) or not _mostly_latin(text):
+def speak_numbers(text: str, any_script: bool = False) -> str:
+    """Rewrite the digits in an English sentence the way a person would say them. `any_script`:
+    in a sentence in any script too (numbers are said in English)."""
+    if not any(c.isdigit() for c in text) or not (any_script or _mostly_latin(text)):
         return text
     # Money first, so a long amount like "2500000 rupees" isn't read out as a phone number.
     text = _RUPEES_BEFORE.sub(lambda m: _rupees(m[1]), text)
@@ -90,5 +94,10 @@ def speak_numbers(text: str) -> str:
 
 
 async def tts_text_transform(text: str, _text_type) -> str:
-    """Pipecat text transform: runs on each sentence just before it is sent to Sarvam TTS."""
+    """Pipecat text transform: runs on each sentence just before it is sent to the voice."""
     return speak_numbers(text)
+
+
+async def tts_text_transform_english_numbers(text: str, _text_type) -> str:
+    """The same for an agent that says numbers in English in every language."""
+    return speak_numbers(text, any_script=True)
