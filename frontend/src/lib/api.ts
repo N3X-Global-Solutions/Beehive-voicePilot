@@ -21,6 +21,7 @@ export type AgentConfig = {
   speaking_style: 'professional' | 'friendly' // professional: calm, no over-apologising, no exclamation marks
   number_language: 'english' | 'reply' // english: numbers spoken in English in every language, phone numbers digit by digit
   language_style?: 'everyday' | 'pure' // everyday: spoken language with everyday English words mixed in (the default)
+  address_caller?: 'sir_madam' | 'name' // sir_madam: sir or madam in the call's language (the default); name: by name
   temperature: number
   max_call_seconds: number
   idle_timeout_secs: number

@@ -87,7 +87,10 @@ def translation_messages(language: str, texts: dict[str, str], style: str = "pur
             "role": "system",
             "content": (
                 f"You translate short phrases that a voice agent speaks on phone calls into {name} ({script}). "
-                f"Use natural, polite, spoken {name}, the way a friendly call-centre agent talks. {everyday}"
+                f"Write them the way an experienced call-centre agent of an Indian business says them on the phone: "
+                f"natural, polite, spoken {name}, short and professional. Say what the phrase means the way agents "
+                "say it, not word for word, and add no filler or emotional words (nothing like 'very happy' or "
+                f"'I understand'). {everyday}"
                 "Keep person names, brand names and numbers unchanged. "
                 "Reply with only a JSON object that has exactly the same keys as the input."
             ),

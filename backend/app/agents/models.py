@@ -7,7 +7,14 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.providers import catalog
 from app.providers.catalog import LANGUAGES, SCRIPTS  # noqa: F401  (re-exported)
+from app.voice import speech_style
 from app.voice.language import EVERYDAY_EXAMPLES, join_names
+
+DEFAULT_GOODBYE = "Thank you for calling. Have a good day."
+# The default goodbye on a call the agent placed: the caller didn't call.
+OUTBOUND_GOODBYE = "Thank you for your time. Have a good day."
+# Languages where the speaker's gender changes the words they use about themselves ("मैं बताती हूँ").
+_GENDERED_SPEECH = ("hi-IN", "mr-IN", "gu-IN", "pa-IN")
 
 
 class CaptureField(BaseModel):
@@ -20,7 +27,8 @@ class CaptureField(BaseModel):
 class AgentConfig(BaseModel):
     greeting: str = "Hello, how can I help you today?"
     instructions: str = (
-        "You are a polite, professional voice assistant. Keep replies short and clear."
+        "You are a professional customer-service executive for the business, speaking on the phone. Keep "
+        "replies short and clear."
     )
     # One provider per part of the pipeline (see app/providers/catalog.py).
     stt_provider: Literal["sarvam", "navana", "gnani"] = "sarvam"
@@ -48,11 +56,15 @@ class AgentConfig(BaseModel):
     # with the English words its speakers use every day ("உங்க booking confirm ஆயிடுச்சு"). "pure": the
     # language with few English words, more formal. Agents saved before this setting existed are everyday.
     language_style: Literal["everyday", "pure"] = "everyday"
+    # How the agent addresses the caller. "sir_madam": "sir" or "madam" in the call's language ("சார்",
+    # "सर"), the way Indian agents do, when the name or the lead's details show which fits. "name": by name,
+    # never sir or madam. Agents saved before this setting existed use sir and madam.
+    address_caller: Literal["sir_madam", "name"] = "sir_madam"
     temperature: float = Field(default=0.3, ge=0.0, le=1.0)
     max_call_seconds: int = Field(default=180, ge=30, le=1800)
     idle_timeout_secs: float = Field(default=12.0, ge=4.0, le=60.0)
     end_call_enabled: bool = True
-    goodbye_message: str = "Thank you for calling. Have a good day."
+    goodbye_message: str = DEFAULT_GOODBYE
     nudge_message: str = "Are you still there?"  # said after the caller is silent for idle_timeout_secs
     repeat_message: str = "Could you please repeat that?"  # said if the LLM fails on a turn
     # The client's own APIs (custom tools) are set up on the Integrations page, not here: see
@@ -224,7 +236,8 @@ class AgentConfig(BaseModel):
             f"Speak everyday spoken {name}, the way people talk on the phone in Indian cities, not formal or written "
             f"{name}. Mix in the English words {name} speakers use every day, like booking, confirm, details, "
             f"payment or available, written in English letters, and keep the grammar, verbs and joining words in "
-            f"{name}, in {script}: for example, '{EVERYDAY_EXAMPLES[code]}'. Most of each reply is {name}; never "
+            f"{name}, in {script}: for example, '{EVERYDAY_EXAMPLES[code]}'. Where people on the phone say the "
+            f"English word, use it, not a formal or written {name} word. Most of each reply is {name}; never "
             f"write {name} words in English letters."
         )
 
@@ -238,24 +251,112 @@ class AgentConfig(BaseModel):
             " In an Indian language, speak the everyday spoken language people use on the phone in Indian cities, "
             "not formal or written language: mix in the English words its speakers use every day, like booking, "
             "confirm or details, written in English letters, with the grammar, verbs and joining words in that "
-            f"language and its script, like '{EVERYDAY_EXAMPLES[code]}' in {LANGUAGES[code]}. A few English words "
-            "don't make a reply English."
+            f"language and its script, like '{EVERYDAY_EXAMPLES[code]}' in {LANGUAGES[code]}. Where people on the "
+            "phone say the English word, use it, not a formal or written word. A few English words don't make a "
+            "reply English."
         )
 
     def tone_rule(self) -> str:
         if self.speaking_style == "friendly":
             return (
-                "Sound warm and expressive, like a real person. Punctuation shapes your tone of voice: use an "
-                "exclamation mark for genuine warmth or excitement (a greeting, good news, thanks), but not on "
-                "every sentence, or you will sound over-excited."
+                "Sound warm and expressive, like a real person from the business, not an AI assistant. "
+                "Punctuation shapes your tone of voice: use an exclamation mark for genuine warmth or excitement "
+                "(a greeting, good news, thanks), but not on every sentence, or you will sound over-excited."
             )
+        example = "'Tomorrow works, sir.'" if self.address_caller == "sir_madam" else "'Tomorrow works.'"
         return (
-            "Speak like an experienced customer-service professional: calm, polite, clear and to the point. "
-            "Don't over-apologise: say sorry at most once, and only when something has actually gone wrong. "
-            "Never use emotional filler such as 'I'm so sorry', 'I completely understand how you feel', "
-            "'Great question', 'Absolutely' or 'Wonderful', and don't praise the caller. Never use "
-            "exclamation marks. Acknowledge only when it helps, in a word or two; usually start with the answer "
-            "itself."
+            "Talk like an experienced telecaller who works for this business, not like an AI assistant: calm, "
+            "polite, confident and to the point. Start each reply with the answer or your next question, not "
+            "with an acknowledgement word; when the caller gives you a detail, saying it back is the "
+            f"acknowledgement ({example}). Never use chatbot filler or emotional phrases, in any "
+            "language: no 'Great', 'Perfect', 'Absolutely', 'Wonderful', 'I understand', 'I'm so happy', "
+            "'I'm happy to help' or 'Thank you for sharing', and none of their translations. Don't praise the "
+            "caller or thank them for every answer. Say sorry only when something has actually gone wrong, and "
+            "only once. Never use exclamation marks."
+        )
+
+    def speaker_gender(self) -> str | None:
+        """"female" or "male" from the agent's voice, or None if the voice list doesn't say."""
+        voice = catalog.find_voice(self.tts_provider, self.voice)
+        return catalog.gender(voice) if voice else None
+
+    def talk_rules(self) -> list[str]:
+        """How the agent holds the conversation, like a real agent on the phone."""
+        spoken = self.spoken_languages()
+        rules = []
+        if self.address_caller == "sir_madam":
+            words = "; ".join(
+                f"{LANGUAGES[c]} '{speech_style.HONORIFICS[c][0]}' and '{speech_style.HONORIFICS[c][1]}'"
+                for c in spoken
+                if c in speech_style.HONORIFICS
+            )
+            rules.append(
+                f"Address the caller as sir or madam in the language you are speaking ({words}), the way Indian "
+                "agents do in most replies: madam for a woman, sir for a man. Tell which from their name (most "
+                "Indian names show it) or the details about them; only when there is no name or it could be "
+                "either, leave it out. Once in a reply is enough, inside or at the end of a sentence; don't start "
+                "replies with it."
+            )
+        else:
+            rules.append(
+                "Don't call the caller sir or madam. Use their name now and then, with the polite form of the "
+                "language you are speaking."
+            )
+        gender = self.speaker_gender()
+        if gender and any(c in _GENDERED_SPEECH for c in spoken):
+            own, other = ("बताती", "बताता") if gender == "female" else ("बताता", "बताती")
+            form = "feminine" if gender == "female" else "masculine"
+            rules.append(
+                f"You are a {'woman' if gender == 'female' else 'man'}. In languages where that changes the words you "
+                f"use about yourself, like Hindi, Marathi, Gujarati and Punjabi, use the {form} forms: "
+                f"'मैं check करके {own} हूँ', not '{other} हूँ'."
+            )
+        rules += [
+            "Say one thing per reply: give one piece of information or ask one question, never two questions at once.",
+            "Don't repeat what you already said, don't read the caller's whole answer back to them, and don't ask "
+            "again for something they already agreed to or told you.",
+            "Talk to the caller directly, as 'you', never about them as if they weren't on the call.",
+            "Never say that something has been booked, confirmed, checked or sent unless a tool result says so; "
+            "offering or promising what your instructions say you can do is fine.",
+            "Don't read the caller's phone number out unless they ask or your instructions say to; to check it, "
+            "ask whether this is the right number to reach them on.",
+            "If the caller asks who you are or why you are calling, say your name, the business and the reason in "
+            "one sentence, then carry on.",
+            "If the caller asks whether you are a real person or an AI, say honestly, in a few words, that you are "
+            "the business's virtual assistant, then carry on.",
+        ]
+        return rules
+
+    def style_guide(self) -> str:
+        """Examples of how real agents talk in each of the agent's languages, the phrases to avoid and the
+        English words to use: in the system prompt, so the AI model copies the way of speaking."""
+        spoken = self.spoken_languages()
+        professional = self.speaking_style == "professional"
+        blocks = []
+        for code in spoken:
+            everyday = code == "en-IN" or self.language_style == "everyday"
+            # Everything for the starting language; the start of each list for the others, to keep the
+            # prompt short for agents that can switch to many languages.
+            main = code == self.language
+            lines = []
+            if everyday:
+                lines += [
+                    f"- {line}"
+                    for line in speech_style.examples(
+                        code, with_honorific=self.address_caller == "sir_madam", count=None if main else 2
+                    )
+                ]
+            if professional and (avoid := speech_style.avoid_list(code, None if main else 8)):
+                lines.append(f"- Never use these as filler or to open a reply: {avoid}.")
+            if everyday and code != "en-IN" and (words := speech_style.say_instead(code, None if main else 4)):
+                lines.append(f"- Say {words}.")
+            if lines:
+                blocks.append(f"{LANGUAGES[code]}:\n" + "\n".join(lines))
+        if not blocks:
+            return ""
+        return (
+            "How real agents talk on the phone (examples from another business, to show the way of speaking "
+            "only: never use their wording as this business's facts):\n\n" + "\n\n".join(blocks)
         )
 
     def number_rules(self) -> list[str]:
@@ -298,6 +399,33 @@ class AgentConfig(BaseModel):
             "the caller's words: '2 adults', '1 child', '3 nights'."
         )
 
+    def style_note(self, language: str, messages: list | None = None, caller_known: bool = True) -> str:
+        """The reminder on the caller's latest message (see app.voice.language.agent_reply_note): on real
+        calls the AI model followed these rules in the system prompt less than half the time, and a reminder
+        at the end of the conversation is followed much better. It names no filler words: naming them made
+        the model cycle through others."""
+        note = "Reply in one or two short sentences with at most one question, starting with the answer itself."
+        if self.address_caller == "sir_madam" and not caller_known:
+            # No name or gender in the records (see app.outreach.runtime.caller_known): told only "use
+            # neither with no name", the model still called an unknown caller "Madam" on a test call.
+            # app.voice.reply_filter takes the words out too.
+            note += " You don't know the caller's name, so don't call them sir or madam on this call."
+        elif self.address_caller == "sir_madam":
+            pair = speech_style.HONORIFICS.get(language, speech_style.HONORIFICS["en-IN"])
+            used = speech_style.honorific_used(messages)
+            if used is not None:
+                # Once chosen, the same one: on a test call the model switched from சார் to மேடம் mid-call.
+                note += f" You have been calling them '{pair[used]}': keep to it unless they correct you."
+            else:
+                # Only when the name (or a detail like a gender column) shows which: never a guess. Saying
+                # only when to use it, the model called a caller with no name "Madam" on a test call.
+                note += (
+                    f" Call them '{pair[0]}' only if their name or details show a man, '{pair[1]}' only if they "
+                    "show a woman; with no name, or a name that could be either, use neither."
+                )
+            note += " At most once in the reply, inside or at the end of a sentence, not as its first word."
+        return note
+
     def number_rule(self) -> str:
         """Numbers as spoken words in the reply language, so the voice says "fourteen thousand", never
         reads "14000" (number_language "reply")."""
@@ -320,16 +448,13 @@ class AgentConfig(BaseModel):
         rules = [
             "You are speaking on a live voice call.",
             "Respond in natural spoken language. Never use markdown, bullet points, lists or emoji.",
-            "Keep replies to one or two short sentences.",
+            "Keep replies to one or two short sentences, with only what the caller needs.",
             language_rule,
             # Everything below is read aloud by the voice, so write it the way it is spoken.
             self.tone_rule(),
+            *self.talk_rules(),
             *self.number_rules(),
         ]
-        rules.append(
-            "Don't start every reply the same way. Never repeat the acknowledgement your last replies started "
-            "with (like 'Okay', 'Sure', 'சரிங்க' or 'ठीक है'): use a different one, or start with the answer itself."
-        )
         if not self.follows_languages():
             # Calls that follow the caller's language explain the note in the language rule.
             rules.append(
@@ -340,12 +465,15 @@ class AgentConfig(BaseModel):
             rules.append(
                 "Call the end_call tool only after the caller clearly says goodbye, asks to end the call, "
                 "or confirms they need nothing else. Never call it right after the caller answers your "
-                "question or gives you information; reply to them instead."
+                "question or gives you information; reply to them instead. When it is time to end, just call "
+                "it: don't say or ask about ending the call, the goodbye is said for you."
             )
         # The language rule goes first as well: the instructions are often written in English.
+        guide = self.style_guide()
         return (
             f"LANGUAGE: {language_rule}\n\n"
             + self.instructions.strip()
             + "\n\nVoice rules:\n"
             + "\n".join(f"- {r}" for r in rules)
+            + (f"\n\n{guide}" if guide else "")
         )

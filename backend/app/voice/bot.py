@@ -55,6 +55,7 @@ from app.providers import catalog, factory
 from app.providers.llm import translate_phrases
 from app.voice.language import LanguageTracker, Turn, agent_reply_note
 from app.voice.language_follow import LanguageFollower, LanguageHints, Phrases, ReplyVoiceFollower
+from app.voice.reply_filter import ReplyFillerFilter
 from app.voice.voicemail import VoicemailDetector
 
 def _builtin_handler(tool: BuiltinTool, call_id: str, metrics: CallMetricsObserver):
@@ -264,7 +265,7 @@ async def run_agent_call(
     elif plan:
         logger.info(f"[{call_id}] Following the caller's language, but only {cfg.language} has a fitting voice")
     # Each request's note: the reply language, the word after a number in English, a fresh start.
-    llm.set_reply_note(lambda messages: agent_reply_note(cfg, tracker, messages))
+    llm.set_reply_note(lambda messages: agent_reply_note(cfg, tracker, messages, setup.caller_known))
 
     functions: list[FunctionSchema] = []
     end_refused_at = -1
@@ -323,6 +324,12 @@ async def run_agent_call(
         ),
     )
     speech_gate = None if browser else CallerSpeechGate()
+    # Professional agents: chatbot filler ("சரிங்க,", "ரொம்ப சந்தோஷம்.", "Great!") is taken out of each
+    # reply before the voice says it, so the conversation never has it either. Sir and madam are taken
+    # out when nothing shows which the caller is, or the agent addresses callers by name.
+    fillers = cfg.speaking_style == "professional"
+    honorifics = cfg.address_caller == "name" or not setup.caller_known
+    filler_filter = ReplyFillerFilter(fillers=fillers, honorifics=honorifics) if fillers or honorifics else None
 
     call_error = ""
     ending = False
@@ -355,6 +362,7 @@ async def run_agent_call(
             user_aggregator,
             *([language_follower] if language_follower else []),
             llm,
+            *([filler_filter] if filler_filter else []),
             *([reply_follower] if reply_follower else []),
             tts,
             transport.output(),

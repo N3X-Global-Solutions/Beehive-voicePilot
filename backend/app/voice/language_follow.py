@@ -57,8 +57,7 @@ class LanguagePlan:
 
 class ReplyLanguageNote:
     """Mixed into an OpenAI-style LLM service: every request carries a note on the caller's latest
-    message (see app.voice.language.with_note and agent_reply_note). The note is made from the request's
-    messages, so it can see how the agent's last replies started."""
+    message (see app.voice.language.with_note and agent_reply_note), made from the request's messages."""
 
     _reply_note: Callable[[list], str | None] | None = None
 

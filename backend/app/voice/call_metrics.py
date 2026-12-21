@@ -84,6 +84,9 @@ class CallMetricsObserver(BaseObserver):
         # Transcript
         self.transcript: list[dict] = []
         self._bot_text: list[str] = []
+        # When the agent's current line started: the line is only written once the caller speaks next,
+        # and stamping it then gave every agent line the time of the caller's reply.
+        self._bot_text_at: float | None = None
         # Following the caller's language: the voice's language and voice id now (set by the call),
         # noted on each agent line; notes about a reply, added after its line.
         self.reply_voice: Callable[[], tuple[str, str | None]] | None = None
@@ -200,8 +203,10 @@ class CallMetricsObserver(BaseObserver):
             if self._pending is not None:
                 self._pending.setdefault("llm_first_text_ms", (now - self._pending["user_stopped_at"]) * 1000)
         elif isinstance(frame, TTSTextFrame):
-            if not self._bot_text and self.reply_voice:
-                self._bot_voice = self.reply_voice()
+            if not self._bot_text:
+                self._bot_text_at = now
+                if self.reply_voice:
+                    self._bot_voice = self.reply_voice()
             self._bot_text.append(frame.text)
         elif isinstance(frame, TTSAudioRawFrame):
             if self._pending is not None:
@@ -262,11 +267,12 @@ class CallMetricsObserver(BaseObserver):
         if self._bot_text:
             text = " ".join(t.strip() for t in self._bot_text if t.strip())
             if text:
-                line = {"role": "agent", "text": text, "at": time.time()}
+                line = {"role": "agent", "text": text, "at": self._bot_text_at or time.time()}
                 if self._bot_voice:
                     line["language"], line["voice"] = self._bot_voice
                 self.transcript.append(line)
             self._bot_text = []
+            self._bot_text_at = None
             self._bot_voice = None
         for note in self._notes:
             self.transcript.append({"role": "event", "text": note, "at": time.time()})

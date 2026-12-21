@@ -297,11 +297,13 @@ class LLMNote(unittest.TestCase):
         llm.set_reply_note(lambda messages: agent_reply_note(SARVAM_AGENT, tracker, messages))
         messages = [{"role": "system", "content": "prompt"}, {"role": "user", "content": "Talk in English please"}]
         params = llm.build_chat_completion_params({"messages": messages})
-        self.assertTrue(params["messages"][-1]["content"].endswith("Reply in English, using only the Latin alphabet.]"))
+        self.assertIn("Reply in English, using only the Latin alphabet.", params["messages"][-1]["content"])
+        self.assertTrue(params["messages"][-1]["content"].endswith("not as its first word.]"))
         self.assertEqual(messages[-1]["content"], "Talk in English please")
         self.assertEqual(params["messages"][0], messages[0])  # the prompt's start stays the same: cache-friendly
 
-    def test_the_note_sees_how_the_last_replies_started(self):
+    def test_the_note_never_names_the_last_openers(self):
+        # Naming them ("don't start with 'சரிங்க' again") made the model rotate to the next stock phrase.
         llm = factory.make_llm(SARVAM_AGENT)
         tracker = LanguageTracker("ta-IN", SARVAM_AGENT.spoken_languages(), style="everyday")
         llm.set_reply_note(lambda messages: agent_reply_note(SARVAM_AGENT, tracker, messages))
@@ -312,7 +314,8 @@ class LLMNote(unittest.TestCase):
         ]
         note = llm.build_chat_completion_params({"messages": messages})["messages"][-1]["content"]
         self.assertIn("Reply in everyday spoken Tamil", note)
-        self.assertIn("Don't start with 'சரிங்க' again", note)
+        self.assertNotIn("சரிங்க", note)
+        self.assertNotIn("Don't start with", note)
 
     def test_no_note_when_not_following(self):
         llm = factory.make_llm(SARVAM_AGENT.model_copy(update={"auto_detect_language": False}))

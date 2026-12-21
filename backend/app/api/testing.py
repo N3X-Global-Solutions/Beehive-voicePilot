@@ -21,6 +21,7 @@ from app.providers.factory import chat_request
 from app.providers.llm import LLMError, record_llm_charge, translate_phrases
 from app.outreach.runtime import prepare_call
 from app.voice.language import LanguageTracker, agent_reply_note, with_note
+from app.voice.reply_filter import clean_reply, opened_with_ack
 
 router = APIRouter(tags=["testing"])
 
@@ -69,7 +70,7 @@ async def chat(agent_id: str, body: ChatIn, who: Principal = Depends(principal),
         for m in history:
             if m["role"] == "user" and m["content"].strip():
                 tracker.observe(m["content"])
-    note = agent_reply_note(cfg, tracker, messages)
+    note = agent_reply_note(cfg, tracker, messages, setup.caller_known)
     tool_log: list[dict] = []
     cost = 0.0
     ended = False
@@ -84,6 +85,11 @@ async def chat(agent_id: str, body: ChatIn, who: Principal = Depends(principal),
             calls = message.get("tool_calls") or []
             if not calls:
                 reply = message.get("content") or ""
+                fillers = cfg.speaking_style == "professional"
+                honorifics = cfg.address_caller == "name" or not setup.caller_known  # no lead here: no name
+                if fillers or honorifics:
+                    # As on a call (app.voice.reply_filter): what the voice would never say is taken out.
+                    reply = clean_reply(reply, opened_with_ack(_last_reply(history)), fillers=fillers, honorifics=honorifics)
                 break
             messages.append({"role": "assistant", "content": message.get("content"), "tool_calls": calls})
             for call in calls:
@@ -114,6 +120,14 @@ async def chat(agent_id: str, body: ChatIn, who: Principal = Depends(principal),
         "latency_ms": round((time.perf_counter() - started) * 1000),
         "cost_inr": round(cost, 4) if who.is_admin else None,  # provider cost is admin-only
     }
+
+
+def _last_reply(history: list[dict]) -> str:
+    """The agent's last spoken reply in the conversation so far ("" if none)."""
+    for m in reversed(history):
+        if m["role"] == "assistant" and isinstance(m.get("content"), str) and m["content"].strip():
+            return m["content"]
+    return ""
 
 
 def _history(raw: list[dict]) -> list[dict]:

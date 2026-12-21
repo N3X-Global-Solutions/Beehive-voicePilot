@@ -277,7 +277,8 @@ class Transform(unittest.IsolatedAsyncioTestCase):
 class Prompt(unittest.TestCase):
     def test_professional_and_english_numbers_by_default(self):
         prompt = AgentConfig().system_prompt()
-        self.assertIn("customer-service professional", prompt)
+        self.assertIn("experienced telecaller", prompt)
+        self.assertIn("not like an AI assistant", prompt)
         self.assertIn("Never use exclamation marks", prompt)
         self.assertIn("Write every number as digits", prompt)
         self.assertNotIn("Sound warm and expressive", prompt)

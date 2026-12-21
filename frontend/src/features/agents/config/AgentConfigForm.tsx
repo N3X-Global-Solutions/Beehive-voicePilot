@@ -306,12 +306,28 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
             hint={
               value.speaking_style === 'friendly'
                 ? 'Warm and expressive, with exclamation marks for good news and thanks.'
-                : 'Calm and to the point, like a trained support agent. Says sorry only when something went wrong.'
+                : 'Calm and to the point, like an experienced telecaller. No filler such as “Great!” or “ரொம்ப சந்தோஷம்”, and sorry only when something went wrong.'
             }
           >
             <select value={value.speaking_style} onChange={(e) => set('speaking_style', e.target.value as AgentConfig['speaking_style'])}>
               <option value="professional">Professional</option>
               <option value="friendly">Friendly</option>
+            </select>
+          </Field>
+          <Field
+            label="Address the caller as"
+            hint={
+              value.address_caller === 'name'
+                ? 'Uses the caller’s name now and then, never sir or madam.'
+                : 'Sir or madam in the call’s language (சார், सर, సార్…), when the lead’s name or a gender column shows which fits. Callers with no name get neither.'
+            }
+          >
+            <select
+              value={value.address_caller ?? 'sir_madam'}
+              onChange={(e) => set('address_caller', e.target.value as AgentConfig['address_caller'])}
+            >
+              <option value="sir_madam">Sir / Madam</option>
+              <option value="name">Name only</option>
             </select>
           </Field>
           <Field

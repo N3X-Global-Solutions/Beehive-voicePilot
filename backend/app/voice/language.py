@@ -762,48 +762,17 @@ def system_note(parts: list[str]) -> str:
     return "[System note, not said by the caller: " + " ".join(parts) + "]"
 
 
-# The opening of a reply, up to its first comma or sentence end ("சரிங்க, ...", "ठीक है, ...", "Sure. ...").
-_OPENING = re.compile(r"\s*([^,.!?।\n]+)[,.!?।]\s*\S")
-
-
-def opening(reply: str) -> str | None:
-    """The short acknowledgement a reply starts with, if any: at most three words before the first comma
-    or sentence end, with more of the reply after them ("2 adults." and "எந்த தேதி?" aren't openings)."""
-    m = _OPENING.match(reply)
-    if not m:
-        return None
-    head = m[1].strip()
-    if not head or len(head.split()) > 3 or any(c.isdigit() for c in head):
-        return None
-    return head
-
-
-def _text(content) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return " ".join(p.get("text", "") for p in content if isinstance(p, dict))
-    return ""
-
-
-def variety_note(messages: list, last: int = 3) -> str | None:
-    """A reminder not to start with the acknowledgements the agent's last replies started with: the AI
-    model copies its own earlier replies, so "சரிங்க" on one turn tends to come back on every turn."""
-    replies = [_text(m.get("content")) for m in messages if isinstance(m, dict) and m.get("role") == "assistant"]
-    replies = [r for r in replies if r.strip()][-last:]
-    openings = list(dict.fromkeys(o for r in replies if (o := opening(r))))
-    if not openings:
-        return None
-    quoted = " or ".join(f"'{o}'" for o in openings)
-    return f"Don't start with {quoted} again: start differently, or with the answer itself."
-
-
-def agent_reply_note(cfg, tracker: "LanguageTracker | None", messages: list) -> str | None:
+def agent_reply_note(cfg, tracker: "LanguageTracker | None", messages: list, caller_known: bool = True) -> str | None:
     """The note on the caller's latest message for this agent (an AgentConfig): the language to reply
-    in when the call follows the caller's, the word after a number in English, and not starting the way
-    the last replies did."""
+    in when the call follows the caller's, the word after a number in English, and a short reminder of
+    how a real agent replies (AgentConfig.style_note). caller_known: a name or gender in the records shows
+    whether to say sir or madam (app.outreach.runtime.caller_known).
+
+    It used to also name the openers the last replies started with ("don't start with 'சரிங்க' again"):
+    the model then rotated to the next stock phrase ("புரியுது", "ரொம்ப சந்தோஷம்"). The system prompt
+    now shows how real agents talk, and app.voice.reply_filter takes out the filler that slips through."""
     language = tracker.current if tracker else cfg.language
-    also = [n for n in (cfg.number_note(language), variety_note(messages)) if n]
+    also = [n for n in (cfg.number_note(language), cfg.style_note(language, messages, caller_known)) if n]
     if tracker:
         return tracker.reply_note(also=also)
     return system_note(also) if also else None

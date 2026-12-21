@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from sqlmodel import Session
 
-from app.agents.models import AgentConfig
+from app.agents.models import DEFAULT_GOODBYE, OUTBOUND_GOODBYE, AgentConfig
 from app.core.db import Agent, Lead
 from app.integrations.custom_tools import call_tools
 from app.outreach.builtin_tools import BuiltinTool, builtin_tools
@@ -23,6 +23,26 @@ class CallSetup:
     cfg: AgentConfig  # with {{variables}} filled in
     system_prompt: str
     tools: list[BuiltinTool]  # knowledge-base search, calendar booking, the client's custom tools
+    caller_known: bool = False  # a name or gender in the records shows whether to say sir or madam
+
+
+# Lead columns that say whether the caller is a man or a woman.
+_GENDER_FIELDS = {"gender", "sex", "salutation"}
+
+
+def caller_known(lead: Lead | None) -> bool:
+    """Whether anything in the records can show if the caller is a man or a woman: their name, or a
+    gender or salutation column. Without it the agent doesn't say sir or madam (an unknown inbound
+    caller, one saved with only a phone number, the chat test)."""
+    if lead is None:
+        return False
+    if (lead.first_name or "").strip() or (lead.last_name or "").strip():
+        return True
+    return any(
+        str(key).strip().lower().replace(" ", "_") in _GENDER_FIELDS and str(value).strip()
+        for key, value in (lead.fields or {}).items()
+        if value is not None
+    )
 
 
 def _about(lead: Lead, direction: str) -> str:
@@ -48,6 +68,9 @@ def prepare_call(db: Session, agent: Agent, cfg: AgentConfig, lead: Lead | None 
     callback = call_context(db, call_id, lead) if direction == "outbound" and call_id else None
     if callback is not None and callback.greeting:
         cfg = cfg.model_copy(update={"greeting": callback.greeting})
+    if direction == "outbound" and cfg.goodbye_message == DEFAULT_GOODBYE:
+        # "Thank you for calling" is wrong on a call the agent placed.
+        cfg = cfg.model_copy(update={"goodbye_message": OUTBOUND_GOODBYE})
     cfg = cfg.model_copy(update={k: render(getattr(cfg, k), values) for k in _RENDERED})
     sections = [cfg.system_prompt()]
     if lead is not None and (about := _about(lead, direction)):
@@ -65,4 +88,4 @@ def prepare_call(db: Session, agent: Agent, cfg: AgentConfig, lead: Lead | None 
     # Custom tool names can't be the built-in ones (checked when a tool is saved).
     tools += call_tools(db, agent, lead, call_id)
     sections += tool_prompts
-    return CallSetup(cfg=cfg, system_prompt="\n\n".join(sections), tools=tools)
+    return CallSetup(cfg=cfg, system_prompt="\n\n".join(sections), tools=tools, caller_known=caller_known(lead))
