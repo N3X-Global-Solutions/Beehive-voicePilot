@@ -137,6 +137,7 @@ function startingConfig(catalog: Catalog, client: Client | undefined): AgentConf
     language: first.language,
     auto_detect_language: first.auto_detect_language,
     language_voices: first.language_voices ?? {},
+    caller_languages: first.caller_languages ?? [],
     voice: first.voice,
     turn_detection: first.turn_detection,
   }

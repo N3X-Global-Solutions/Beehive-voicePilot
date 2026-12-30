@@ -1,7 +1,7 @@
 """Which voice AI provider does what: languages, voices, models and prices.
 
 An agent picks one provider per part of the pipeline (speech recognition, AI model,
-voice). Plivo offers a voice only. Everything provider-specific the rest of the app needs lives here, so adding a
+voice). Plivo has no AI model. Everything provider-specific the rest of the app needs lives here, so adding a
 provider means one entry in PROVIDERS plus its Pipecat services in app/providers/.
 
 Prices are INR, before GST, and every one can be overridden in .env. "source" says
@@ -140,6 +140,9 @@ def _gnani_voices() -> list[dict]:
 # speaks one language; "api_language" is the code Plivo's API takes for it. Plivo's Voices API
 # (GET /v1/Account/{auth_id}/TTS/Voices/) lists the current set if voices are added.
 PLIVO_TTS_MODEL = "koyal-v1"
+# Plivo Mayna speech recognition (plivo.com/docs/models/speech-to-text/overview, Dec 2026).
+PLIVO_STT_MODEL = "mayna-v1"
+PLIVO_STT_MAX_LANGUAGES = 4  # languages it can listen for on one call
 _PLIVO: dict[str, list[tuple[str, str, str, str]]] = {  # language -> (name, voice_id, gender, api_language)
     "en-IN": [
         ("Nisha", "H25SvwivznBqsIx1R7hX", "female", "en-IN"),
@@ -319,6 +322,18 @@ def providers() -> dict[str, dict]:
             "name": "Plivo",
             # Two values: both must be set (see config.provider_api_key).
             "key_env": "PLIVO_AUTH_ID and PLIVO_AUTH_TOKEN",
+            "stt": {
+                "model": PLIVO_STT_MODEL,
+                "languages": list(LANGUAGES),
+                # Plivo doesn't detect the language: the agent lists the ones callers may speak.
+                "max_languages": PLIVO_STT_MAX_LANGUAGES,
+                # Billed per second connected, silence included.
+                "billing": "connected",
+                "prices": {
+                    "audio": _price("PRICE_PLIVO_STT_PER_MIN", 0.15, "min", "published", "₹9 an hour, billed per second connected")
+                },
+                "features": ["keywords"],
+            },
             "tts": {
                 "model": PLIVO_TTS_MODEL,
                 "languages": list(_PLIVO),
@@ -463,6 +478,7 @@ def public_catalog() -> list[dict]:
                 "features": p.get("features", []),
                 "note": p.get("note", ""),
                 "billing": p.get("billing", ""),
+                "max_languages": p.get("max_languages"),
                 "prices": {k: {"rate": v.rate, "unit": v.unit, "source": v.source, "env": v.env, "note": v.note} for k, v in p["prices"].items()},
             }
         out.append(entry)
