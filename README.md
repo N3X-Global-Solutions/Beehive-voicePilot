@@ -389,9 +389,11 @@ Each turn the decision reaches the AI model as a short note on the caller's late
 | Gnani | v3 voices speak every language; v2.5 voices switch to one for that language |
 | Plivo | A voice for that language |
 
+**Plivo speech recognition** doesn't detect the language by itself: it has to be told which languages to listen for, up to 4 per call. With it, the Voice tab shows *Languages callers may speak* (the primary language is always included; English and Hindi are the default others), and the agent only switches between those. With *Follow the caller's language* off, it listens for the primary language and English. Other speech recognition providers don't have this limit or setting.
+
 *Voice in other languages* (Voice tab) sets the voice per language; *Automatic* picks the same speaker if the provider has them in that language, else one of the same gender. The goodbye, silence and retry messages are translated in the background the first time the call switches language, and the call log records each switch.
 
-Tests: `cd backend && .venv/bin/python -m unittest discover -s tests -t .` (no credits). Live check against the providers: `.venv/bin/python scripts/language_check.py --llm --compare --sarvam --navana` (a few rupees).
+Tests: `cd backend && .venv/bin/python -m unittest discover -s tests -t .` (no credits). Live check against the providers: `.venv/bin/python scripts/language_check.py --llm --compare --sarvam --navana` (a few rupees). Plivo speech recognition: `.venv/bin/python scripts/plivo_stt_check.py --drop` (under a rupee; also cuts the connection mid-sentence).
 
 ## 7. Deploying to a VPS (Hostinger, Docker)
 

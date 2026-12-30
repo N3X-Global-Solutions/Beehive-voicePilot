@@ -1,7 +1,7 @@
 // Types mirror the backend (app/agents/models.py, app/core/db.py). Same-origin calls: the Vite proxy in dev,
 // the backend itself in production. The session cookie is HttpOnly, so it never touches JS.
 
-export type ProviderId = 'sarvam' | 'navana' | 'gnani' | 'plivo' // Plivo: voice only
+export type ProviderId = 'sarvam' | 'navana' | 'gnani' | 'plivo' // Plivo: no AI model
 export type PartKind = 'stt' | 'llm' | 'tts'
 
 export type AgentConfig = {
@@ -14,6 +14,9 @@ export type AgentConfig = {
   auto_detect_language: boolean
   // While following the caller: the voice for each other language. Unset = the closest match (matchingVoice).
   language_voices?: Record<string, string>
+  // Languages callers may speak, the agent's own first. Only for speech recognition with a language limit
+  // (ProviderPart.max_languages). Empty = the defaults (followLanguages).
+  caller_languages?: string[]
   voice: string
   pace: number
   // How the agent talks (Voice tab → Speaking style); see app/agents/models.py.
@@ -226,6 +229,7 @@ export type ProviderPart = {
   languages: string[]
   features: string[] // robust_turns | auto_language | keywords
   note: string
+  max_languages?: number | null // stt: must be told which languages to listen for, up to this many
   billing: string // stt: "speech" (speech sent) | "connected" (whole call)
   prices: Record<string, Price> // stt: audio · tts: chars · llm: input, cached, output
 }

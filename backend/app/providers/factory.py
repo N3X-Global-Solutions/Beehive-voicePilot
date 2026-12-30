@@ -21,7 +21,7 @@ from app.providers import catalog
 from app.providers.gnani import LLM_BASE_URL as GNANI_LLM_BASE_URL
 from app.providers.gnani import GnaniSTTService, GnaniTTSService
 from app.providers.navana import NavanaSTTService, NavanaTTSService, follow_model, stt_model
-from app.providers.plivo import PlivoTTSService
+from app.providers.plivo import PlivoSTTService, PlivoTTSService
 from app.voice.language_follow import LanguagePlan, ReplyLanguageNote
 from app.voice.stt_preroll import PrerollSarvamRealtimeSTTService
 from app.voice.tts_text import tts_text_transform, tts_text_transform_english_numbers
@@ -110,6 +110,10 @@ def make_stt(cfg: AgentConfig, sample_rate: int) -> tuple[STTService, dict]:
             sample_rate=sample_rate,
             keyterms=words,
         )
+        return stt, _fast_turn_params(cfg)
+
+    if cfg.stt_provider == "plivo":
+        stt = PlivoSTTService(languages=cfg.heard_languages(), sample_rate=sample_rate, keyterms=words)
         return stt, _fast_turn_params(cfg)
 
     settings = SarvamRealtimeSTTService.Settings(

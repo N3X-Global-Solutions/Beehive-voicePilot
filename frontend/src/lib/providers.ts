@@ -110,6 +110,23 @@ export function callLanguages(catalog: Catalog, stt: ProviderId, tts: ProviderId
   return Object.keys(catalog.languages).filter((code) => a.includes(code) && b.has(code))
 }
 
+/** How many languages the speech recognition can listen for on a call; null if it hears all of its own. */
+export function languageLimit(catalog: Catalog, stt: ProviderId) {
+  return provider(catalog, stt)?.stt?.max_languages ?? null
+}
+
+// Mirrors DEFAULT_CALLER_LANGUAGES in the backend (app/agents/models.py).
+const DEFAULT_CALLER_LANGUAGES = ['en-IN', 'hi-IN']
+
+/** The languages the agent can follow the caller to, its own first (backend: AgentConfig.follow_languages). */
+export function followLanguages(catalog: Catalog, config: AgentConfig): string[] {
+  const available = callLanguages(catalog, config.stt_provider, config.tts_provider)
+  const limit = languageLimit(catalog, config.stt_provider)
+  const wanted = limit ? (config.caller_languages?.length ? config.caller_languages : DEFAULT_CALLER_LANGUAGES) : available
+  const all = [config.language, ...wanted.filter((code) => available.includes(code) && code !== config.language)]
+  return limit ? all.slice(0, limit) : all
+}
+
 /**
  * Switch one part's provider and keep the config valid: if the language or voice no longer
  * works, fall back to one that does. Returns the new config and a note about what changed.

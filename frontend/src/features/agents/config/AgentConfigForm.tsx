@@ -9,7 +9,9 @@ import {
   SOURCE_LABEL,
   callLanguages,
   defaultVoice,
+  followLanguages,
   hasFeature,
+  languageLimit,
   matchingVoice,
   partPriceSource,
   partPriceText,
@@ -152,7 +154,13 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
   // While following the caller: the voice for each other language. The main voice covers the
   // languages it speaks itself (Navana, Gnani v3); the others get a voice of their own.
   const mainVoice = catalog.voices.find((v) => v.provider === value.tts_provider && v.id === value.voice)
-  const otherLanguages = languages.filter((code) => code !== value.language)
+  const following = followLanguages(catalog, value)
+  const otherLanguages = following.filter((code) => code !== value.language)
+  // Some speech recognition (Plivo) has to be told which languages to listen for, and takes only a few.
+  const maxLanguages = languageLimit(catalog, value.stt_provider)
+  const languagesFull = maxLanguages !== null && following.length >= maxLanguages
+  const toggleCallerLanguage = (code: string, on: boolean) =>
+    set('caller_languages', on ? [...following, code] : following.filter((c) => c !== code))
   const pickLanguages = otherLanguages.filter((code) => !mainVoice || !voiceFits(mainVoice, code) || value.language_voices?.[code])
   const ownVoiceLanguages = otherLanguages.filter((code) => !pickLanguages.includes(code))
   const setLanguageVoice = (code: string, id: string) => {
@@ -304,6 +312,31 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
               hint={`Start in ${languageName}, then reply in the language the caller speaks or asks for, and switch the voice with it.`}
             />
           </div>
+          {maxLanguages !== null && value.auto_detect_language && (
+            <div className="field wide" role="group" aria-labelledby="caller-languages">
+              <span className="field-label" id="caller-languages">
+                Languages callers may speak <span className="value">{following.length} of {maxLanguages}</span>
+              </span>
+              <div className="chips">
+                {languages.map((code) => {
+                  const on = following.includes(code)
+                  const locked = code === value.language || (!on && languagesFull)
+                  return (
+                    <label key={code} className={`chip-toggle${on ? ' on' : ''}${locked && !on ? ' disabled' : ''}`}>
+                      <input type="checkbox" checked={on} disabled={locked} onChange={(e) => toggleCallerLanguage(code, e.target.checked)} />
+                      {catalog.languages[code]}
+                      {code === value.language && ' (primary)'}
+                    </label>
+                  )
+                })}
+              </div>
+              <span className="field-hint" role="status">
+                {languagesFull
+                  ? `That's the most ${sttName} can listen for on one call. Turn one off to pick another.`
+                  : `Pick up to ${maxLanguages}. The agent only understands and switches to these.`}
+              </span>
+            </div>
+          )}
           {translateAlert}
         </Section>
         <Section icon="chat" title="Speaking style" description="How the agent talks on every call. The defaults sound like an experienced telecaller, not an AI." single>
@@ -482,7 +515,7 @@ export function AgentConfigForm({ catalog, health, value, onChange, tab }: Props
               ))}
             </select>
           </Field>
-          <Field label="Important words" hint="Names, brands and products the recognizer should favour. Comma separated.">
+          <Field label="Important words" hint={`Names, brands and products the recognizer should favour. Comma separated.${value.stt_provider === 'plivo' ? ' Up to 100 words in all; extra ones are ignored.' : ''}`}>
             <input
               value={value.important_words.join(', ')}
               placeholder="Acme, Riya, EMI"

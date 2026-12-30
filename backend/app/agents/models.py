@@ -53,6 +53,10 @@ APOLOGY_RULE = (
 LENGTH_REMINDERS = {"short": "Keep it to one or two short sentences.", "medium": "Keep it to two or three short sentences."}
 
 
+# Languages speech recognition listens for besides the agent's own, until the agent's are chosen.
+DEFAULT_CALLER_LANGUAGES = ("en-IN", "hi-IN")
+
+
 class CaptureField(BaseModel):
     """A detail the after-call analysis pulls out of the conversation, e.g. budget or preferred area."""
 
@@ -64,7 +68,7 @@ class AgentConfig(BaseModel):
     greeting: str = "Hello, how can I help you today?"
     instructions: str = "You are a professional voice agent for the business. Help the caller with their enquiry."
     # One provider per part of the pipeline (see app/providers/catalog.py).
-    stt_provider: Literal["sarvam", "navana", "gnani"] = "sarvam"
+    stt_provider: Literal["sarvam", "navana", "gnani", "plivo"] = "sarvam"
     llm_provider: Literal["sarvam", "gnani"] = "sarvam"
     tts_provider: Literal["sarvam", "navana", "gnani", "plivo"] = "sarvam"
     language: str = "en-IN"
@@ -73,6 +77,9 @@ class AgentConfig(BaseModel):
     # the agent's own voice can't speak; unset languages get the closest match (catalog.matching_voice).
     auto_detect_language: bool = False
     language_voices: dict[str, str] = Field(default_factory=dict)
+    # The languages callers may speak, the agent's own first. Only for speech recognition that has to
+    # be told them (Plivo, up to 4); the others ignore it. Empty = the agent's own, English and Hindi.
+    caller_languages: list[str] = Field(default_factory=list, max_length=len(LANGUAGES))
     voice: str = "simran_enhi_customer"  # an id from the TTS provider's voice list
     pace: float = Field(default=1.0, ge=0.5, le=2.0)
     # How the agent talks (Voice tab → Speaking style). "mixed": the Indian language with the everyday
@@ -162,6 +169,9 @@ class AgentConfig(BaseModel):
             raise ValueError(f"Unknown voice {self.voice!r} for {catalog.providers()[self.tts_provider]['name']}")
         if not catalog.voice_fits(voice, self.language):
             raise ValueError(f"The voice {voice['name']} doesn't speak {LANGUAGES[self.language]}")
+        # Languages this provider pair no longer has (or beyond the limit) are dropped, not refused.
+        if self.caller_languages and self._language_limit():
+            self.caller_languages = self.follow_languages()
         # Voices picked for other languages: ones that no longer fit (the voice provider changed, or
         # the language isn't available with these providers) are dropped rather than refused.
         available = set(self.follow_languages())
@@ -177,9 +187,26 @@ class AgentConfig(BaseModel):
 
     def follow_languages(self) -> list[str]:
         """The languages this agent can switch to while following the caller (both speech providers
-        support them), its own first."""
-        others = [c for c in catalog.call_languages(self.stt_provider, self.tts_provider) if c != self.language]
-        return [self.language, *others]
+        support them), its own first. Speech recognition that must be told the languages limits them
+        to caller_languages: the agent never switches to one it couldn't hear."""
+        available = catalog.call_languages(self.stt_provider, self.tts_provider)
+        limit = self._language_limit()
+        if limit:
+            wanted = self.caller_languages or DEFAULT_CALLER_LANGUAGES
+            others = [c for c in dict.fromkeys(wanted) if c in available and c != self.language]
+            return [self.language, *others][:limit]
+        return [self.language, *(c for c in available if c != self.language)]
+
+    def _language_limit(self) -> int | None:
+        """How many languages speech recognition can listen for; None if it isn't told them."""
+        return (catalog.part(self.stt_provider, "stt") or {}).get("max_languages")
+
+    def heard_languages(self) -> list[str]:
+        """The languages to tell speech recognition to listen for. An agent that keeps to one
+        language still hears English, for the English words people mix in."""
+        if self.auto_detect_language:
+            return self.follow_languages()
+        return list(dict.fromkeys([self.language, "en-IN"]))
 
     def voice_for(self, language: str) -> str:
         """The voice the agent speaks `language` with."""
